@@ -1,0 +1,21 @@
+node_modules/
+dist/
+build/
+.vite/
+*.local
+.env
+.env.*
+!.env.example
+
+# Tauri / Rust build artifacts
+src-tauri/target/
+src-tauri/gen/
+src-tauri/Cargo.lock
+
+# Logs
+*.log
+*.err
+
+# OS files
+.DS_Store
+Thumbs.db
