@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { LiquidIcon } from "@/components/dashboard/LiquidIcon";
 import { useIRISMode } from "@/hooks/use-iris-mode";
+import { invoke } from "@tauri-apps/api/core";
 
 const ModeSelectPage = () => {
   const { setMode } = useIRISMode();
@@ -16,9 +17,13 @@ const ModeSelectPage = () => {
     // state update keeps us inside the same React Router context.
     navigate("/");
     await setMode(mode);
-    // In dev mode: just set the mode and show the launcher overview.
-    // In Tauri production: the launcher will spawn the widget as a separate window
-    // via Tauri commands (not implemented yet — handled in ModeC of the session handoff plan).
+    // Spawn the widget app now that the mode is set on the shared backend (:8090).
+    // Dev: launches `npx tauri dev` in the widget root. Prod: launches the
+    // installed widget executable (IRIS_WIDGET_EXE). The widget reads the mode
+    // from the same backend, so it inherits the selection made here.
+    invoke("launch_widget").catch((e) =>
+      console.warn("[ModeSelect] launch_widget failed:", e)
+    );
   };
 
   return (
