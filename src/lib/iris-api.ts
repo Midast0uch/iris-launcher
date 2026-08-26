@@ -1,9 +1,9 @@
 /**
  * IRISVOICE backend API client
- * Base URL: http://localhost:8000 (dev server default)
+ * Base URL from environment variable or default to localhost:8090
  */
 
-const BASE = "http://localhost:8000";
+const BASE = import.meta.env.VITE_IRIS_BACKEND_URL || "http://localhost:8090";
 
 export interface GitStatus {
   branch: string;
@@ -178,6 +178,14 @@ export const irisApi = {
       tailscale: { connected: boolean; ip: string | null; machine_name: string; tailnet_name: string };
       urls: { chat: string; launcher: string; api: string };
     }>("/api/network/status"),
+
+  startTailscale: () =>
+    apiFetch<{
+      started: boolean;
+      service_running: boolean;
+      error: string | null;
+      status: unknown;
+    }>("/api/network/tailscale/start", { method: "POST" }),
 
   getWorktreeStatus: () => apiFetch<WorktreeStatus>("/api/worktree/status"),
 
