@@ -7,26 +7,26 @@
 @layer base {
   :root,
   .dark {
-    --background: 0 0% 8%;
+    --background: 212 60% 3%;
     --foreground: 0 0% 96%;
 
-    --card: 0 0% 12% / 0.3;
+    --card: 205 50% 5% / 0.9;
     --card-foreground: 0 0% 96%;
 
-    --popover: 0 0% 10% / 0.8;
+    --popover: 208 55% 4% / 0.96;
     --popover-foreground: 0 0% 96%;
 
-    --primary: 215 100% 60%;
-    --primary-foreground: 0 0% 100%;
+    --primary: 191 100% 50%;
+    --primary-foreground: 205 100% 6%;
 
-    --secondary: 0 0% 15% / 0.4;
-    --secondary-foreground: 0 0% 78%;
+    --secondary: 205 40% 9% / 0.55;
+    --secondary-foreground: 195 12% 80%;
 
-    --muted: 0 0% 14% / 0.4;
-    --muted-foreground: 0 0% 50%;
+    --muted: 205 35% 8% / 0.5;
+    --muted-foreground: 197 14% 55%;
 
-    --accent: 275 65% 62%;
-    --accent-foreground: 0 0% 100%;
+    --accent: 175 85% 48%;
+    --accent-foreground: 190 100% 6%;
 
     --destructive: 0 68% 52%;
     --destructive-foreground: 0 0% 100%;
@@ -37,23 +37,23 @@
     --warning: 40 90% 54%;
     --warning-foreground: 40 100% 10%;
 
-    --border: 0 0% 18% / 0.4;
-    --input: 0 0% 15% / 0.4;
-    --ring: 215 100% 60%;
+    --border: 191 100% 50% / 0.20;
+    --input: 205 40% 8% / 0.55;
+    --ring: 191 100% 50%;
 
     --radius: 1rem;
 
-    --sidebar-background: 0 0% 7% / 0.5;
-    --sidebar-foreground: 0 0% 70%;
-    --sidebar-primary: 215 100% 60%;
-    --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 0 0% 15% / 0.4;
+    --sidebar-background: 210 60% 2.5% / 0.6;
+    --sidebar-foreground: 197 12% 70%;
+    --sidebar-primary: 191 100% 50%;
+    --sidebar-primary-foreground: 205 100% 6%;
+    --sidebar-accent: 205 40% 9% / 0.5;
     --sidebar-accent-foreground: 0 0% 96%;
-    --sidebar-border: 0 0% 18% / 0.3;
-    --sidebar-ring: 215 100% 60%;
+    --sidebar-border: 191 100% 50% / 0.14;
+    --sidebar-ring: 191 100% 50%;
 
-    --glow-primary: 0 0 24px hsl(215 100% 60% / 0.15);
-    --glow-accent: 0 0 24px hsl(275 65% 62% / 0.15);
+    --glow-primary: 0 0 26px hsl(191 100% 50% / 0.24);
+    --glow-accent: 0 0 26px hsl(175 85% 48% / 0.22);
     --glow-success: 0 0 16px hsl(152 60% 48% / 0.15);
     --glow-warning: 0 0 16px hsl(40 90% 54% / 0.15);
     --glow-destructive: 0 0 16px hsl(0 68% 52% / 0.15);
@@ -61,79 +61,144 @@
     --font-mono: 'JetBrains Mono', monospace;
     --font-display: 'Space Grotesk', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 
-    --glass-bg: hsl(0 0% 11% / 0.25);
-    --glass-border: hsl(0 0% 100% / 0.06);
-    --glass-highlight: hsl(0 0% 100% / 0.03);
-    --glass-inner-glow: inset 0 1px 0 0 hsl(0 0% 100% / 0.06);
+    /* Glassmorphism — the AmbientCrawlTier card's recipe, token for token.
+       That card's own note explains why: a translucent glass panel let the
+       background bleed through and washed out both the mark and the type, so
+       the whole surface became the WELL instead — a deep, nearly opaque
+       radial ground, a hard inner shadow, and a glow rim. This is that,
+       expressed through the launcher's existing tokens. Only the DARK theme
+       changes; .light keeps its own recipe below.
+       The blur amounts live in the .glass* utilities, not here, and are left
+       alone because they are shared with the light theme — and against a
+       ground this opaque the blur is a subtle lift, not the effect. */
+    --glass-bg: radial-gradient(120% 160% at 50% 0%, hsl(203 50% 5% / 0.97) 0%, hsl(210 64% 2% / 0.985) 70%, hsl(214 71% 1.5% / 0.99) 100%);
+    --glass-border: hsl(191 100% 50% / 0.50);
+    --glass-highlight: hsl(191 100% 50% / 0.28);
+    --glass-inner-glow: inset 0 1px 0 0 hsl(191 100% 50% / 0.29), inset 0 0 26px hsl(0 0% 0% / 0.95);
+    --glass-outer-shadow: 0 0 0 1px hsl(0 0% 0% / 0.7), 0 0 26px hsl(191 100% 50% / 0.24), 0 10px 30px hsl(0 0% 0% / 0.7);
 
-    --parallax-layer1: hsl(0 0% 100% / 0.04);
-    --parallax-layer2: hsl(0 0% 100% / 0.03);
-    --parallax-layer3: hsl(215 80% 50% / 0.09);
+    /* Liquid icon — unified tokens */
+    --liquid-icon-bg: linear-gradient(145deg, hsl(0 0% 100% / 0.12) 0%, hsl(0 0% 100% / 0.04) 40%, hsl(0 0% 0% / 0.05) 100%);
+    --liquid-icon-border: hsl(0 0% 100% / 0.12);
+    --liquid-icon-shadow: inset 0 1px 1px hsl(0 0% 100% / 0.14), inset 0 -1px 2px hsl(0 0% 0% / 0.12), 0 4px 12px -2px hsl(0 0% 0% / 0.25);
+    --liquid-icon-highlight: linear-gradient(180deg, hsl(0 0% 100% / 0.10) 0%, transparent 100%);
+
+    --liquid-icon-primary-bg: linear-gradient(145deg, hsl(191 100% 50% / 0.28) 0%, hsl(191 100% 50% / 0.10) 50%, hsl(196 80% 30% / 0.12) 100%);
+    --liquid-icon-primary-border: hsl(191 100% 50% / 0.30);
+    --liquid-icon-primary-shadow: inset 0 1px 1px hsl(191 100% 75% / 0.20), inset 0 -1px 2px hsl(196 100% 20% / 0.14), 0 4px 16px -2px hsl(191 100% 50% / 0.20);
+
+    --liquid-icon-success-bg: linear-gradient(145deg, hsl(152 60% 48% / 0.28) 0%, hsl(152 60% 48% / 0.10) 50%, hsl(152 50% 30% / 0.12) 100%);
+    --liquid-icon-success-border: hsl(152 60% 48% / 0.25);
+    --liquid-icon-success-shadow: inset 0 1px 1px hsl(152 60% 70% / 0.18), inset 0 -1px 2px hsl(152 60% 25% / 0.12), 0 4px 16px -2px hsl(152 60% 48% / 0.18);
+
+    --liquid-icon-accent-bg: linear-gradient(145deg, hsl(175 85% 48% / 0.28) 0%, hsl(175 85% 48% / 0.10) 50%, hsl(178 60% 28% / 0.12) 100%);
+    --liquid-icon-accent-border: hsl(175 85% 48% / 0.30);
+    --liquid-icon-accent-shadow: inset 0 1px 1px hsl(175 85% 72% / 0.20), inset 0 -1px 2px hsl(178 70% 20% / 0.14), 0 4px 16px -2px hsl(175 85% 48% / 0.20);
+
+    --liquid-icon-warning-bg: linear-gradient(145deg, hsl(40 90% 54% / 0.28) 0%, hsl(40 90% 54% / 0.10) 50%, hsl(40 70% 35% / 0.12) 100%);
+    --liquid-icon-warning-border: hsl(40 90% 54% / 0.25);
+    --liquid-icon-warning-shadow: inset 0 1px 1px hsl(40 90% 75% / 0.18), inset 0 -1px 2px hsl(40 90% 25% / 0.12), 0 4px 16px -2px hsl(40 90% 54% / 0.18);
+
+    --liquid-icon-destructive-bg: linear-gradient(145deg, hsl(0 68% 52% / 0.28) 0%, hsl(0 68% 52% / 0.10) 50%, hsl(0 50% 35% / 0.12) 100%);
+    --liquid-icon-destructive-border: hsl(0 68% 52% / 0.25);
+    --liquid-icon-destructive-shadow: inset 0 1px 1px hsl(0 68% 75% / 0.18), inset 0 -1px 2px hsl(0 68% 30% / 0.12), 0 4px 16px -2px hsl(0 68% 52% / 0.18);
+
+    --parallax-layer1: hsl(191 100% 50% / 0.05);
+    --parallax-layer2: hsl(175 85% 48% / 0.035);
+    --parallax-layer3: hsl(196 90% 45% / 0.10);
   }
 
   .light {
-    --background: 0 0% 93%;
-    --foreground: 0 0% 12%;
+    --background: 0 0% 88%;
+    --foreground: 0 0% 8%;
 
-    --card: 0 0% 100% / 0.65;
-    --card-foreground: 0 0% 12%;
+    --card: 0 0% 97% / 0.85;
+    --card-foreground: 0 0% 10%;
 
-    --popover: 0 0% 100% / 0.9;
-    --popover-foreground: 0 0% 12%;
+    --popover: 0 0% 98% / 0.95;
+    --popover-foreground: 0 0% 10%;
 
-    --primary: 0 0% 18%;
+    --primary: 215 100% 45%;
     --primary-foreground: 0 0% 100%;
 
-    --secondary: 0 0% 89% / 0.6;
-    --secondary-foreground: 0 0% 30%;
+    --secondary: 0 0% 92% / 0.7;
+    --secondary-foreground: 0 0% 25%;
 
-    --muted: 0 0% 90% / 0.5;
-    --muted-foreground: 0 0% 45%;
+    --muted: 0 0% 92% / 0.6;
+    --muted-foreground: 0 0% 40%;
 
-    --accent: 0 0% 22%;
+    --accent: 275 50% 50%;
     --accent-foreground: 0 0% 100%;
 
-    --destructive: 0 65% 50%;
+    --destructive: 0 65% 48%;
     --destructive-foreground: 0 0% 100%;
 
-    --success: 152 50% 38%;
+    --success: 152 55% 35%;
     --success-foreground: 0 0% 100%;
 
-    --warning: 40 80% 48%;
-    --warning-foreground: 40 100% 10%;
+    --warning: 40 85% 42%;
+    --warning-foreground: 40 100% 8%;
 
-    --border: 0 0% 86%;
-    --input: 0 0% 91%;
-    --ring: 0 0% 18%;
+    --border: 0 0% 55% / 0.3;
+    --input: 0 0% 85%;
+    --ring: 215 100% 45%;
 
     --radius: 1rem;
 
-    --sidebar-background: 0 0% 96%;
-    --sidebar-foreground: 0 0% 42%;
-    --sidebar-primary: 0 0% 12%;
+    --sidebar-background: 0 0% 94% / 0.8;
+    --sidebar-foreground: 0 0% 38%;
+    --sidebar-primary: 215 100% 45%;
     --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 0 0% 90%;
-    --sidebar-accent-foreground: 0 0% 12%;
-    --sidebar-border: 0 0% 88%;
-    --sidebar-ring: 0 0% 18%;
+    --sidebar-accent: 0 0% 88% / 0.6;
+    --sidebar-accent-foreground: 0 0% 10%;
+    --sidebar-border: 0 0% 55% / 0.25;
+    --sidebar-ring: 215 100% 45%;
 
-    --glow-primary: none;
-    --glow-accent: none;
-    --glow-success: none;
-    --glow-warning: none;
-    --glow-destructive: none;
+    --glow-primary: 0 0 20px hsl(215 100% 45% / 0.12);
+    --glow-accent: 0 0 20px hsl(275 50% 50% / 0.12);
+    --glow-success: 0 0 14px hsl(152 55% 35% / 0.12);
+    --glow-warning: 0 0 14px hsl(40 85% 42% / 0.12);
+    --glow-destructive: 0 0 14px hsl(0 65% 48% / 0.12);
 
     --font-mono: 'JetBrains Mono', monospace;
     --font-display: 'Space Grotesk', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 
-    --glass-bg: hsl(0 0% 100% / 0.55);
-    --glass-border: hsl(0 0% 0% / 0.04);
-    --glass-highlight: hsl(0 0% 100% / 0.7);
-    --glass-inner-glow: inset 0 1px 0 0 hsl(0 0% 100% / 0.7);
+    /* Silver metallic glassmorphism — same structure as dark, inverted contrast */
+    --glass-bg: linear-gradient(145deg, hsl(0 0% 98% / 0.85) 0%, hsl(0 0% 94% / 0.78) 50%, hsl(0 0% 91% / 0.82) 100%);
+    --glass-bg-flat: hsl(0 0% 96% / 0.72);
+    --glass-border: hsl(0 0% 55% / 0.3);
+    --glass-highlight: hsl(0 0% 100% / 0.9);
+    --glass-inner-glow: inset 0 1px 0 0 hsl(0 0% 100% / 0.9);
+    --glass-outer-shadow: 0 4px 24px -4px hsl(0 0% 0% / 0.10);
 
-    --parallax-layer1: hsl(0 0% 0% / 0.015);
+    --liquid-icon-bg: linear-gradient(145deg, hsl(0 0% 100% / 0.9) 0%, hsl(0 0% 94% / 0.8) 40%, hsl(0 0% 88% / 0.75) 100%);
+    --liquid-icon-border: hsl(0 0% 70% / 0.35);
+    --liquid-icon-shadow: inset 0 1px 2px hsl(0 0% 100% / 0.95), inset 0 -1px 2px hsl(0 0% 0% / 0.05), 0 4px 12px -2px hsl(0 0% 0% / 0.10);
+    --liquid-icon-highlight: linear-gradient(180deg, hsl(0 0% 100% / 0.7) 0%, transparent 100%);
+
+    --liquid-icon-primary-bg: linear-gradient(145deg, hsl(215 100% 55% / 0.35) 0%, hsl(215 100% 50% / 0.15) 50%, hsl(215 80% 40% / 0.18) 100%);
+    --liquid-icon-primary-border: hsl(215 100% 50% / 0.35);
+    --liquid-icon-primary-shadow: inset 0 1px 2px hsl(215 100% 80% / 0.4), inset 0 -1px 2px hsl(215 100% 30% / 0.15), 0 4px 16px -2px hsl(215 100% 50% / 0.2);
+
+    --liquid-icon-success-bg: linear-gradient(145deg, hsl(152 60% 50% / 0.35) 0%, hsl(152 60% 45% / 0.15) 50%, hsl(152 50% 30% / 0.18) 100%);
+    --liquid-icon-success-border: hsl(152 60% 45% / 0.35);
+    --liquid-icon-success-shadow: inset 0 1px 2px hsl(152 60% 70% / 0.4), inset 0 -1px 2px hsl(152 60% 25% / 0.15), 0 4px 16px -2px hsl(152 60% 45% / 0.2);
+
+    --liquid-icon-accent-bg: linear-gradient(145deg, hsl(275 60% 65% / 0.35) 0%, hsl(275 60% 55% / 0.15) 50%, hsl(275 50% 40% / 0.18) 100%);
+    --liquid-icon-accent-border: hsl(275 60% 55% / 0.35);
+    --liquid-icon-accent-shadow: inset 0 1px 2px hsl(275 60% 80% / 0.4), inset 0 -1px 2px hsl(275 50% 30% / 0.15), 0 4px 16px -2px hsl(275 60% 55% / 0.2);
+
+    --liquid-icon-warning-bg: linear-gradient(145deg, hsl(40 90% 58% / 0.35) 0%, hsl(40 90% 50% / 0.15) 50%, hsl(40 70% 35% / 0.18) 100%);
+    --liquid-icon-warning-border: hsl(40 90% 50% / 0.35);
+    --liquid-icon-warning-shadow: inset 0 1px 2px hsl(40 90% 75% / 0.4), inset 0 -1px 2px hsl(40 90% 25% / 0.15), 0 4px 16px -2px hsl(40 90% 50% / 0.2);
+
+    --liquid-icon-destructive-bg: linear-gradient(145deg, hsl(0 68% 58% / 0.35) 0%, hsl(0 68% 50% / 0.15) 50%, hsl(0 50% 35% / 0.18) 100%);
+    --liquid-icon-destructive-border: hsl(0 68% 50% / 0.35);
+    --liquid-icon-destructive-shadow: inset 0 1px 2px hsl(0 68% 75% / 0.4), inset 0 -1px 2px hsl(0 68% 30% / 0.15), 0 4px 16px -2px hsl(0 68% 50% / 0.2);
+
+    --parallax-layer1: hsl(0 0% 0% / 0.025);
     --parallax-layer2: hsl(0 0% 0% / 0.01);
-    --parallax-layer3: hsl(0 0% 0% / 0.008);
+    --parallax-layer3: hsl(215 40% 50% / 0.03);
   }
 }
 
@@ -157,7 +222,7 @@
 }
 
 @layer utilities {
-  /* ── Core glass panels ── */
+  /* ── Core glass panels — unified structure, theme-driven colors ── */
   .glass {
     background: var(--glass-bg);
     backdrop-filter: blur(40px) saturate(180%);
@@ -165,8 +230,8 @@
     border: 1px solid var(--glass-border);
     box-shadow:
       var(--glass-inner-glow),
-      0 4px 24px -4px hsl(0 0% 0% / 0.2),
-      0 0 0 0.5px hsl(0 0% 100% / 0.03);
+      var(--glass-outer-shadow),
+      0 0 0 0.5px var(--glass-highlight);
   }
 
   .glass-subtle {
@@ -184,7 +249,7 @@
     border: 1px solid var(--glass-border);
     box-shadow:
       var(--glass-inner-glow),
-      0 8px 32px -8px hsl(0 0% 0% / 0.15),
+      var(--glass-outer-shadow),
       0 0 0 0.5px var(--glass-highlight);
   }
 
@@ -195,33 +260,23 @@
     border: 1px solid var(--glass-border);
     box-shadow:
       var(--glass-inner-glow),
-      0 1px 3px 0 hsl(0 0% 0% / 0.04),
-      0 4px 12px -2px hsl(0 0% 0% / 0.06);
+      var(--glass-outer-shadow);
     transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   .glass-card:hover {
     box-shadow:
       var(--glass-inner-glow),
-      0 2px 6px 0 hsl(0 0% 0% / 0.05),
-      0 8px 24px -4px hsl(0 0% 0% / 0.08);
+      var(--glass-outer-shadow);
     transform: translateY(-1px);
   }
 
-  /* ── Liquid metal icon container ── */
+  /* ── Liquid metal icon container — unified structure ── */
   .liquid-icon {
     position: relative;
-    background: linear-gradient(
-      145deg,
-      hsl(0 0% 100% / 0.12) 0%,
-      hsl(0 0% 100% / 0.04) 40%,
-      hsl(0 0% 0% / 0.05) 100%
-    );
-    border: 1px solid hsl(0 0% 100% / 0.10);
-    box-shadow:
-      inset 0 1px 1px hsl(0 0% 100% / 0.12),
-      inset 0 -1px 2px hsl(0 0% 0% / 0.1),
-      0 4px 12px -2px hsl(0 0% 0% / 0.2);
+    background: var(--liquid-icon-bg);
+    border: 1px solid var(--liquid-icon-border);
+    box-shadow: var(--liquid-icon-shadow);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
     overflow: hidden;
@@ -234,83 +289,39 @@
     left: 0;
     right: 0;
     height: 50%;
-    background: linear-gradient(
-      180deg,
-      hsl(0 0% 100% / 0.10) 0%,
-      transparent 100%
-    );
+    background: var(--liquid-icon-highlight);
     border-radius: inherit;
     pointer-events: none;
   }
 
   .liquid-icon-primary {
-    background: linear-gradient(
-      145deg,
-      hsl(215 100% 60% / 0.25) 0%,
-      hsl(215 100% 60% / 0.08) 50%,
-      hsl(215 80% 40% / 0.1) 100%
-    );
-    border-color: hsl(215 100% 60% / 0.2);
-    box-shadow:
-      inset 0 1px 1px hsl(215 100% 80% / 0.15),
-      inset 0 -1px 2px hsl(215 100% 30% / 0.1),
-      0 4px 16px -2px hsl(215 100% 60% / 0.15);
+    background: var(--liquid-icon-primary-bg);
+    border-color: var(--liquid-icon-primary-border);
+    box-shadow: var(--liquid-icon-primary-shadow);
   }
 
   .liquid-icon-success {
-    background: linear-gradient(
-      145deg,
-      hsl(152 60% 48% / 0.25) 0%,
-      hsl(152 60% 48% / 0.08) 50%,
-      hsl(152 50% 30% / 0.1) 100%
-    );
-    border-color: hsl(152 60% 48% / 0.2);
-    box-shadow:
-      inset 0 1px 1px hsl(152 60% 70% / 0.15),
-      inset 0 -1px 2px hsl(152 60% 25% / 0.1),
-      0 4px 16px -2px hsl(152 60% 48% / 0.15);
+    background: var(--liquid-icon-success-bg);
+    border-color: var(--liquid-icon-success-border);
+    box-shadow: var(--liquid-icon-success-shadow);
   }
 
   .liquid-icon-accent {
-    background: linear-gradient(
-      145deg,
-      hsl(275 65% 62% / 0.25) 0%,
-      hsl(275 65% 62% / 0.08) 50%,
-      hsl(275 50% 40% / 0.1) 100%
-    );
-    border-color: hsl(275 65% 62% / 0.2);
-    box-shadow:
-      inset 0 1px 1px hsl(275 65% 80% / 0.15),
-      inset 0 -1px 2px hsl(275 65% 30% / 0.1),
-      0 4px 16px -2px hsl(275 65% 62% / 0.15);
+    background: var(--liquid-icon-accent-bg);
+    border-color: var(--liquid-icon-accent-border);
+    box-shadow: var(--liquid-icon-accent-shadow);
   }
 
   .liquid-icon-warning {
-    background: linear-gradient(
-      145deg,
-      hsl(40 90% 54% / 0.25) 0%,
-      hsl(40 90% 54% / 0.08) 50%,
-      hsl(40 70% 35% / 0.1) 100%
-    );
-    border-color: hsl(40 90% 54% / 0.2);
-    box-shadow:
-      inset 0 1px 1px hsl(40 90% 75% / 0.15),
-      inset 0 -1px 2px hsl(40 90% 25% / 0.1),
-      0 4px 16px -2px hsl(40 90% 54% / 0.15);
+    background: var(--liquid-icon-warning-bg);
+    border-color: var(--liquid-icon-warning-border);
+    box-shadow: var(--liquid-icon-warning-shadow);
   }
 
   .liquid-icon-destructive {
-    background: linear-gradient(
-      145deg,
-      hsl(0 68% 52% / 0.25) 0%,
-      hsl(0 68% 52% / 0.08) 50%,
-      hsl(0 50% 35% / 0.1) 100%
-    );
-    border-color: hsl(0 68% 52% / 0.2);
-    box-shadow:
-      inset 0 1px 1px hsl(0 68% 75% / 0.15),
-      inset 0 -1px 2px hsl(0 68% 30% / 0.1),
-      0 4px 16px -2px hsl(0 68% 52% / 0.15);
+    background: var(--liquid-icon-destructive-bg);
+    border-color: var(--liquid-icon-destructive-border);
+    box-shadow: var(--liquid-icon-destructive-shadow);
   }
 
   /* ── Glow utilities ── */

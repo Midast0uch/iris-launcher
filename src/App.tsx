@@ -2,7 +2,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { HashRouter, Routes, Route, Navigate } from "react-router-dom";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/AppSidebar";
 import { AppProvider, useApp } from "@/contexts/AppContext";
@@ -77,9 +77,14 @@ const App = () => (
         <Toaster />
         <Sonner />
         <AppProvider>
-          <BrowserRouter>
+          {/* HashRouter, not BrowserRouter. A packaged build serves this
+              window from tauri://localhost/launcher/index.html, where a path
+              push like /mode-select resolves against the BUNDLE ROOT and 404s —
+              there is no dev server to rewrite it. Routing in the fragment
+              never leaves index.html, and behaves identically on :8080. */}
+          <HashRouter>
             <AppRoutes />
-          </BrowserRouter>
+          </HashRouter>
         </AppProvider>
       </TooltipProvider>
     </ThemeProvider>

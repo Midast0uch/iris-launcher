@@ -9,9 +9,11 @@ export default defineConfig({
       "@": path.resolve(__dirname, "./src"),
     },
   },
-  // Base path: "/" for dev (Vite serves at root), "/launcher/" for Tauri builds.
-  // The base: "/launcher/" was confusing React Router's BrowserRouter in dev mode.
-  base: "/",
+  // Relative base. A packaged build serves this app from
+  // tauri://localhost/launcher/index.html, so absolute asset paths would look
+  // for /assets/* at the bundle root and 404. Relative paths resolve under
+  // /launcher/ in the bundle and still work from the dev server at :8080.
+  base: "./",
   server: {
     port: 8080,
     strictPort: true,
@@ -57,7 +59,10 @@ export default defineConfig({
     },
   },
   build: {
-    outDir: "dist",
+    // Build INTO the widget's frontendDist, under launcher/, so the one Tauri
+    // app ships both windows from one bundle. main.rs loads this in release as
+    // WebviewUrl::App("launcher/index.html").
+    outDir: "../dist/launcher",
     emptyOutDir: true,
   },
 });
