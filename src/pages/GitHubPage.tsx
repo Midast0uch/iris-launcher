@@ -323,6 +323,15 @@ const GitHubPage = () => {
                 <p className="text-[10px] text-muted-foreground mt-1">
                   Use an empty folder or an existing checkout. IRIS will not overwrite your files.
                 </p>
+                <Button variant="outline" size="sm" className="font-mono text-[10px] mt-2" onClick={async () => {
+                  try {
+                    const { open } = await import("@tauri-apps/plugin-dialog");
+                    const dir = await open({ directory: true, multiple: false, title: "Choose a folder for the agent source" });
+                    if (typeof dir === "string") setClonePath(dir);
+                  } catch (e) { console.warn("folder picker unavailable", e); }
+                }}>
+                  Browse…
+                </Button>
               </div>
               {sourceError && <p className="mt-3 text-xs font-mono text-destructive">{sourceError}</p>}
             </div>
