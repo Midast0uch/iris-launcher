@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -6,6 +7,7 @@ import { HashRouter, Routes, Route, Navigate } from "react-router-dom";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/AppSidebar";
 import { AppProvider, useApp } from "@/contexts/AppContext";
+import { irisApi } from "@/lib/iris-api";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 import { ParallaxBackground } from "@/components/dashboard/ParallaxBackground";
 import { ThemeToggle } from "@/components/dashboard/ThemeToggle";
@@ -42,6 +44,34 @@ const DashboardLayout = () => (
 
 const AppRoutes = () => {
   const { mode, isHydrated } = useApp();
+  const syncedRef = useRef(false);
+
+  // The launcher remembers the chosen mode in localStorage, but the backend
+  // reads its own config. A backend restart (keeper, rebuild) leaves the UI
+  // showing Developer while the API gate still says Personal — every git and
+  // GitHub call then returns 403. Push the stored choice once on startup,
+  // retrying while the backend comes up. The user's choice stays authoritative.
+  useEffect(() => {
+    if (!isHydrated || !mode || syncedRef.current) return;
+    let cancelled = false;
+    const sync = async () => {
+      for (let attempt = 1; attempt <= 6; attempt++) {
+        try {
+          await irisApi.setMode(mode);
+          if (!cancelled) syncedRef.current = true;
+          return;
+        } catch {
+          if (cancelled) return;
+          await new Promise((r) => setTimeout(r, 2000));
+        }
+      }
+      if (!cancelled) {
+        console.error("[IRIS] stored mode was not synced to the backend:", mode);
+      }
+    };
+    void sync();
+    return () => { cancelled = true; };
+  }, [mode, isHydrated]);
 
   // Prevent premature redirects while localStorage is being read.
   // On first paint mode is null; without hydration gating every route
