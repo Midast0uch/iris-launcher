@@ -3,6 +3,7 @@ import { SectionHeader, StatusBadge } from "@/components/dashboard/DashboardPrim
 import { LiquidIcon } from "@/components/dashboard/LiquidIcon";
 import { Button } from "@/components/ui/button";
 import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { PageTransition } from "@/components/dashboard/PageTransition";
 import { motion } from "framer-motion";
 import { useProjects, useBackendOnline } from "@/hooks/use-iris-backend";
@@ -11,6 +12,7 @@ import { irisApi, IRISProject } from "@/lib/iris-api";
 const ProjectsPage = () => {
   const { data: online } = useBackendOnline();
   const { data: projectsData } = useProjects();
+  const queryClient = useQueryClient();
   const projects: IRISProject[] = projectsData?.projects ?? [];
 
   const [activeProject, setActiveProject] = useState<string | null>(projectsData?.active_project ?? null);
@@ -29,6 +31,7 @@ const ProjectsPage = () => {
     setSourceError(null);
     try {
       await irisApi.setActiveProject(id);
+      await queryClient.invalidateQueries({ queryKey: ["iris", "projects"] });
     } catch (e) {
       setSourceError((e as Error).message);
     }
