@@ -157,6 +157,22 @@ export const irisApi = {
       "/api/github/repos"
     ),
 
+  selectGitHubRepo: (full_name: string) =>
+    apiFetch<{ ok: boolean; state: string; job?: string; path: string; repo: string; error?: string }>(
+      "/api/github/select-repo",
+      { method: "POST", body: JSON.stringify({ full_name }) },
+    ),
+
+  getCloneStatus: (job: string) =>
+    apiFetch<{ state: string; detail?: string; error?: string; path?: string }>(
+      `/api/github/clone-status?job=${encodeURIComponent(job)}`,
+    ),
+
+  getSourceInfo: () =>
+    apiFetch<{ path: string; repo: string | null; is_backend_repo: boolean }>(
+      "/api/source/info",
+    ),
+
   generateSSHKey: (name: string, type: string) =>
     apiFetch<{ status: string; public_key?: string; fingerprint?: string; error?: string }>(
       "/api/github/ssh-keys/generate",

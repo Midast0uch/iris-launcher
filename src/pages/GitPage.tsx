@@ -5,8 +5,9 @@ import { Button } from "@/components/ui/button";
 import { PageTransition } from "@/components/dashboard/PageTransition";
 import GitHubGate from "@/components/dashboard/GitHubGate";
 import { motion } from "framer-motion";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useGitStatus, useGitLog, useCommitAll, useRollback, useBackendOnline, useWorktreeStatus } from "@/hooks/use-iris-backend";
+import { irisApi } from "@/lib/iris-api";
 
 const GitPage = () => {
   const { data: online } = useBackendOnline();
@@ -15,6 +16,10 @@ const GitPage = () => {
   const commitAll = useCommitAll();
   const rollback = useRollback();
   const [commitMessage, setCommitMessage] = useState("");
+  const [source, setSource] = useState<{ path: string; repo: string | null; is_backend_repo: boolean } | null>(null);
+  useEffect(() => {
+    irisApi.getSourceInfo().then(setSource).catch(() => {});
+  }, []);
 
   const gitStatus = statusData?.error || !statusData ? null : {
     clean: !!statusData.clean,
@@ -106,6 +111,15 @@ const GitPage = () => {
                 />
                 <StatusBadge status="online" label={`BRANCH: ${gitStatus.branch.toUpperCase()}`} />
               </div>
+              {source && (
+                <div className="glass-subtle rounded-xl p-3 mt-3">
+                  <p className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider">Agent source</p>
+                  <p className="text-xs font-mono text-foreground mt-1 break-all">
+                    {source.repo || (source.is_backend_repo ? "IRIS install folder" : source.path)}
+                  </p>
+                  {!source.is_backend_repo && <p className="text-[10px] font-mono text-muted-foreground mt-0.5 break-all">{source.path}</p>}
+                </div>
+              )}
 
               {/* Worktree Isolation Banner */}
               {!wtLoading && (

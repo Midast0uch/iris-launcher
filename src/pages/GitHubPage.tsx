@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { useApp } from "@/contexts/AppContext";
+import { irisApi } from "@/lib/iris-api";
 import {
   Github, Link, Unlink, GitBranch, Lock, Globe, CheckCircle,
   ExternalLink, KeyRound, Copy, Trash2, Plus, ShieldCheck,
@@ -26,6 +27,10 @@ type SSHStep = "list" | "generating" | "display";
 const GitHubPage = () => {
   const { setGitHubConnected } = useApp();
   const [selectedRepo, setSelectedRepo] = useState<string | null>(null);
+  const [sourcePath, setSourcePath] = useState<string | null>(null);
+  const [cloneState, setCloneState] = useState<string>("idle");
+  const [cloneDetail, setCloneDetail] = useState("");
+  const [sourceError, setSourceError] = useState("");
   const [tokenInput, setTokenInput] = useState("");
 
   const [sshStep, setSSHStep] = useState<SSHStep>("list");
@@ -80,7 +85,44 @@ const GitHubPage = () => {
     });
   };
 
-  const handleSelectRepo = (repoName: string) => setSelectedRepo(repoName);
+  // The selected source lives in the backend, so it survives navigation and
+  // restarts. Read it on mount and after a clone completes.
+  const loadSource = () => {
+    irisApi.getSourceInfo().then((info) => {
+      setSelectedRepo(info.repo ?? null);
+      setSourcePath(info.is_backend_repo ? null : info.path);
+    }).catch(() => {});
+  };
+  useEffect(() => { loadSource(); }, []);
+
+  const handleSelectRepo = async (repoName: string) => {
+    setSourceError("");
+    setSelectedRepo(repoName);
+    setCloneState("starting");
+    setCloneDetail("Checking access…");
+    try {
+      const result = await irisApi.selectGitHubRepo(repoName);
+      if (!result.ok) { setSourceError(result.error || "Could not select that repo."); setCloneState("idle"); return; }
+      setSourcePath(result.path);
+      if (result.state === "done") { setCloneState("done"); setCloneDetail("Ready"); loadSource(); return; }
+      const job = result.job!;
+      const poll = window.setInterval(async () => {
+        try {
+          const s = await irisApi.getCloneStatus(job);
+          setCloneState(s.state);
+          setCloneDetail(s.detail || "");
+          if (s.state === "done" || s.state === "error") {
+            window.clearInterval(poll);
+            if (s.state === "error") setSourceError(s.error || "Clone failed.");
+            else loadSource();
+          }
+        } catch { /* keep polling; the backend may be busy */ }
+      }, 1500);
+    } catch (e) {
+      setSourceError(e instanceof Error ? e.message : "Could not select that repo.");
+      setCloneState("idle");
+    }
+  };
 
   const handleGenerate = () => {
     if (!newKeyName.trim()) return;
@@ -200,6 +242,38 @@ const GitHubPage = () => {
             transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
             className="space-y-6"
           >
+            {/* Active source — shown everywhere so the user knows what the agent edits. */}
+            <div className="glass-card rounded-2xl p-6">
+              <h3 className="text-sm font-semibold text-foreground mb-4 flex items-center gap-3">
+                <LiquidIcon color="primary" size="sm"><GitBranch className="h-4 w-4" /></LiquidIcon>
+                Agent Source
+              </h3>
+              {selectedRepo ? (
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2">
+                    <StatusBadge status="online" label="ACTIVE SOURCE" />
+                    <span className="text-sm font-mono text-foreground">{selectedRepo}</span>
+                  </div>
+                  {sourcePath && <p className="text-[10px] font-mono text-muted-foreground break-all">{sourcePath}</p>}
+                  <p className="text-[10px] text-muted-foreground tracking-wide">
+                    The agent reads, writes, commits and pushes here. IRIS itself still runs from its own folder.
+                  </p>
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">No repo selected. Pick one below to give the agent its own source.</p>
+              )}
+              {cloneState !== "idle" && cloneState !== "done" && (
+                <div className="mt-3 flex items-center gap-3">
+                  <AgentOrb active size="sm" />
+                  <div>
+                    <p className="text-xs font-mono text-primary">Preparing source… {cloneState}</p>
+                    <p className="text-[10px] font-mono text-muted-foreground truncate max-w-md">{cloneDetail}</p>
+                  </div>
+                </div>
+              )}
+              {sourceError && <p className="mt-3 text-xs font-mono text-destructive">{sourceError}</p>}
+            </div>
+
             {/* Repo selection */}
             <div className="glass-card rounded-2xl p-6">
               <h3 className="text-sm font-semibold text-foreground mb-5 flex items-center gap-3">
