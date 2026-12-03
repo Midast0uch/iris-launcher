@@ -26,6 +26,7 @@ import {
   SidebarFooter,
   useSidebar,
 } from "@/components/ui/sidebar";
+import { useBackendOnline } from "@/hooks/use-iris-backend";
 
 const mainItems = [
   { title: "Overview", url: "/", icon: LayoutDashboard },
@@ -38,7 +39,6 @@ const devItems = [
   { title: "GitHub", url: "/developer/github", icon: Github },
   { title: "Git & Source", url: "/developer/git", icon: FolderGit2 },
   { title: "Diff Review", url: "/developer/diff", icon: Activity },
-  { title: "Rebuild", url: "/developer/rebuild", icon: Wrench },
 ];
 
 export function AppSidebar() {
@@ -46,6 +46,7 @@ export function AppSidebar() {
   const collapsed = state === "collapsed";
   const { mode } = useApp();
   const navigate = useNavigate();
+  const { data: isOnline } = useBackendOnline();
 
   return (
     <Sidebar collapsible="icon" className="border-r border-border">
@@ -146,18 +147,18 @@ export function AppSidebar() {
             </button>
             <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
               <motion.div
-                className="h-2 w-2 rounded-full bg-success"
+                className={`h-2 w-2 rounded-full ${isOnline ? "bg-success" : "bg-destructive"}`}
                 animate={{ opacity: [1, 0.4, 1] }}
                 transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
               />
-              <span>System Healthy</span>
+              <span>{isOnline ? "System Healthy" : "Backend Offline"}</span>
             </div>
           </div>
         )}
         {collapsed && (
           <div className="flex justify-center">
             <motion.div
-              className="h-2 w-2 rounded-full bg-success"
+              className={`h-2 w-2 rounded-full ${isOnline ? "bg-success" : "bg-destructive"}`}
               animate={{ opacity: [1, 0.4, 1] }}
               transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
             />

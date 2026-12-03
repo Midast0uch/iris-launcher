@@ -4,12 +4,9 @@ import { LiquidIcon } from "@/components/dashboard/LiquidIcon";
 import { Button } from "@/components/ui/button";
 import { useState } from "react";
 import { PageTransition } from "@/components/dashboard/PageTransition";
-import { AgentOrb } from "@/components/dashboard/AgentOrb";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion } from "framer-motion";
 import { useProjects, useBackendOnline } from "@/hooks/use-iris-backend";
 import { irisApi, IRISProject } from "@/lib/iris-api";
-
-type LaunchState = "idle" | "launching" | "running";
 
 const ProjectsPage = () => {
   const { data: online } = useBackendOnline();
@@ -17,30 +14,26 @@ const ProjectsPage = () => {
   const projects: IRISProject[] = projectsData?.projects ?? [];
 
   const [activeProject, setActiveProject] = useState<string | null>(null);
-  const [launchState, setLaunchState] = useState<LaunchState>("idle");
-  const [launchedProjectId, setLaunchedProjectId] = useState<string | null>(null);
-  const [launchError, setLaunchError] = useState<string | null>(null);
+  const [modeApplied, setModeApplied] = useState<string | null>(null);
+  const [modeError, setModeError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const selectedProject = projects.find((p) => p.id === (activeProject ?? projects[0]?.id));
 
-  const handleLaunch = async () => {
+  // Selecting a card only highlights it. The backend has no endpoint that
+  // changes the agent's source repo, so this button changes the MODE only and
+  // reports the real result. It never claims a repo is "running".
+  const handleActivate = async () => {
     if (!selectedProject) return;
-    setLaunchState("launching");
-    setLaunchedProjectId(selectedProject.id);
-    setLaunchError(null);
+    setBusy(true); setModeError(null); setModeApplied(null);
     try {
       await irisApi.setMode(selectedProject.mode);
-      setTimeout(() => setLaunchState("running"), 2000);
+      setModeApplied(selectedProject.mode);
     } catch (e) {
-      setLaunchError((e as Error).message);
-      setLaunchState("idle");
-      setLaunchedProjectId(null);
+      setModeError((e as Error).message);
+    } finally {
+      setBusy(false);
     }
-  };
-
-  const handleStop = async () => {
-    setLaunchState("idle");
-    setLaunchedProjectId(null);
   };
 
   return (
@@ -71,7 +64,6 @@ const ProjectsPage = () => {
         <div className="space-y-3">
           {projects.map((project, i) => {
             const isActive = project.id === (activeProject ?? projects[0]?.id);
-            const isLaunched = project.id === launchedProjectId && launchState === "running";
             return (
               <motion.div
                 key={project.id}
@@ -79,19 +71,18 @@ const ProjectsPage = () => {
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: i * 0.06, type: "spring" as const, stiffness: 300, damping: 25 }}
                 whileHover={{ y: -1, transition: { type: "spring", stiffness: 400, damping: 20 } }}
-                className={`glass-card rounded-2xl p-5 cursor-pointer ${isActive ? "border-primary/20" : ""} ${isLaunched ? "border-success/30 glow-success" : ""}`}
+                className={`glass-card rounded-2xl p-5 cursor-pointer ${isActive ? "border-primary/20" : ""}`}
                 onClick={() => setActiveProject(project.id)}
               >
                 <div className="flex items-start justify-between">
                   <div className="flex items-start gap-3">
-                    <LiquidIcon color={isLaunched ? "success" : isActive ? "primary" : "neutral"} size="md" bounce={false}>
+                    <LiquidIcon color={isActive ? "primary" : "neutral"} size="md" bounce={false}>
                       <HardDrive className="h-5 w-5" />
                     </LiquidIcon>
                     <div>
                       <div className="flex items-center gap-2">
                         <h3 className="text-sm font-semibold text-foreground">{project.name}</h3>
-                        {isLaunched && <StatusBadge status="online" label="RUNNING" />}
-                        {isActive && !isLaunched && <StatusBadge status="dormant" label="SELECTED" />}
+                        {isActive && <StatusBadge status="dormant" label="SELECTED" />}
                         {project.active && <StatusBadge status="online" label="ACTIVE" />}
                       </div>
                       <p className="text-xs font-mono text-muted-foreground mt-1">{project.path}</p>
@@ -132,7 +123,7 @@ const ProjectsPage = () => {
           )}
         </div>
 
-        {/* Launch Section */}
+        {/* Mode activation — the only real action this page has. */}
         {selectedProject && (
           <motion.div
             initial={{ opacity: 0, y: 12 }}
@@ -142,69 +133,33 @@ const ProjectsPage = () => {
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-4">
-                <AnimatePresence mode="wait">
-                  {launchState === "launching" ? (
-                    <motion.div key="launching" initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.5, opacity: 0 }}>
-                      <AgentOrb active size="md" />
-                    </motion.div>
-                  ) : launchState === "running" ? (
-                    <motion.div key="running" initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.5, opacity: 0 }}>
-                      <LiquidIcon color="success" size="lg" bounce>
-                        <CheckCircle className="h-6 w-6" />
-                      </LiquidIcon>
-                    </motion.div>
-                  ) : (
-                    <motion.div key="idle" initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.5, opacity: 0 }}>
-                      <LiquidIcon color="primary" size="lg" bounce={false}>
-                        <Rocket className="h-6 w-6" />
-                      </LiquidIcon>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
+                <LiquidIcon color={modeApplied ? "success" : "primary"} size="lg" bounce={false}>
+                  {modeApplied ? <CheckCircle className="h-6 w-6" /> : <Rocket className="h-6 w-6" />}
+                </LiquidIcon>
                 <div>
                   <h3 className="text-sm font-semibold text-foreground">
-                    {launchState === "launching"
-                      ? "Activating mode…"
-                      : launchState === "running"
-                      ? "Mode Active"
-                      : "Activate Mode"}
+                    {modeApplied ? "Mode Active" : "Activate Mode"}
                   </h3>
                   <p className="text-xs text-muted-foreground mt-0.5 tracking-wide">
-                    {launchState === "launching"
-                      ? `Setting ${selectedProject.name} → ${selectedProject.mode} mode…`
-                      : launchState === "running"
-                      ? `${selectedProject.name} · ${selectedProject.mode.toUpperCase()} mode active`
+                    {modeApplied
+                      ? `${selectedProject.name} · ${modeApplied.toUpperCase()} mode active`
                       : `Selected: ${selectedProject.name} · ${selectedProject.mode.toUpperCase()} mode`}
                   </p>
-                  {launchError && (
-                    <p className="text-xs font-mono text-destructive mt-1">{launchError}</p>
-                  )}
+                  <p className="text-[10px] font-mono text-muted-foreground/70 mt-1">
+                    This changes the mode only. It does not switch the agent's source repo.
+                  </p>
+                  {modeError && <p className="text-xs font-mono text-destructive mt-1">{modeError}</p>}
                 </div>
               </div>
-
-              <div>
-                {launchState === "idle" && (
-                  <Button
-                    onClick={handleLaunch}
-                    className="font-mono bg-primary text-primary-foreground hover:bg-primary/90 px-6"
-                    size="lg"
-                    disabled={online === false}
-                  >
-                    <Rocket className="h-4 w-4 mr-2" />
-                    Activate
-                  </Button>
-                )}
-                {launchState === "running" && (
-                  <Button
-                    onClick={handleStop}
-                    variant="outline"
-                    className="font-mono border-destructive/30 text-destructive hover:bg-destructive/10 px-6"
-                    size="lg"
-                  >
-                    Deactivate
-                  </Button>
-                )}
-              </div>
+              <Button
+                onClick={handleActivate}
+                className="font-mono bg-primary text-primary-foreground hover:bg-primary/90 px-6"
+                size="lg"
+                disabled={online === false || busy}
+              >
+                <Rocket className="h-4 w-4 mr-2" />
+                {busy ? "Activating…" : "Activate"}
+              </Button>
             </div>
           </motion.div>
         )}
