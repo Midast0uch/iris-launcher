@@ -96,6 +96,29 @@ const GitHubPage = () => {
   };
   useEffect(() => { loadSource(); }, []);
 
+  // Shared polling for clone and worktree jobs, with a real cancel action.
+  const jobRef = { current: "" };
+  const pollJob = (jobId: string) => {
+    jobRef.current = jobId;
+    const poll = window.setInterval(async () => {
+      try {
+        const s = await irisApi.getCloneStatus(jobId);
+        setCloneState(s.state);
+        setCloneDetail(s.detail || "");
+        if (s.state === "done" || s.state === "error" || s.state === "cancelled") {
+          window.clearInterval(poll);
+          jobRef.current = "";
+          if (s.state === "error") setSourceError(s.error || "Clone failed.");
+          else if (s.state === "done") loadSource();
+        }
+      } catch { /* backend busy — keep polling */ }
+    }, 1500);
+  };
+  const handleCancel = async () => {
+    if (!jobRef.current) return;
+    await irisApi.cancelSourceJob(jobRef.current).catch(() => {});
+  };
+
   const handleSelectRepo = async (repoName: string) => {
     setSourceError("");
     setSelectedRepo(repoName);
@@ -106,19 +129,7 @@ const GitHubPage = () => {
       if (!result.ok) { setSourceError(result.error || "Could not select that repo."); setCloneState("idle"); return; }
       setSourcePath(result.path);
       if (result.state === "done") { setCloneState("done"); setCloneDetail("Ready"); loadSource(); return; }
-      const job = result.job!;
-      const poll = window.setInterval(async () => {
-        try {
-          const s = await irisApi.getCloneStatus(job);
-          setCloneState(s.state);
-          setCloneDetail(s.detail || "");
-          if (s.state === "done" || s.state === "error") {
-            window.clearInterval(poll);
-            if (s.state === "error") setSourceError(s.error || "Clone failed.");
-            else loadSource();
-          }
-        } catch { /* keep polling; the backend may be busy */ }
-      }, 1500);
+      pollJob(result.job!);
     } catch (e) {
       setSourceError(e instanceof Error ? e.message : "Could not select that repo.");
       setCloneState("idle");
@@ -249,19 +260,42 @@ const GitHubPage = () => {
                 <LiquidIcon color="primary" size="sm"><GitBranch className="h-4 w-4" /></LiquidIcon>
                 Agent Source
               </h3>
-              {selectedRepo ? (
+              {selectedRepo || sourcePath ? (
                 <div className="space-y-2">
                   <div className="flex items-center gap-2">
                     <StatusBadge status="online" label="ACTIVE SOURCE" />
-                    <span className="text-sm font-mono text-foreground">{selectedRepo}</span>
+                    <span className="text-sm font-mono text-foreground">{selectedRepo ?? "Isolated IRIS source"}</span>
                   </div>
                   {sourcePath && <p className="text-[10px] font-mono text-muted-foreground break-all">{sourcePath}</p>}
                   <p className="text-[10px] text-muted-foreground tracking-wide">
                     The agent reads, writes, commits and pushes here. IRIS itself still runs from its own folder.
                   </p>
+                  <Button variant="outline" size="sm" className="font-mono text-xs mt-2" onClick={async () => {
+                    await irisApi.resetSource();
+                    setSelectedRepo(null); setSourcePath(null);
+                  }}>
+                    Reset to IRIS install folder
+                  </Button>
                 </div>
               ) : (
-                <p className="text-xs text-muted-foreground">No repo selected. Pick one below to give the agent its own source.</p>
+                <div className="space-y-3">
+                  <p className="text-xs text-muted-foreground">Give the agent its own copy of the IRIS source. No GitHub token needed.</p>
+                  <Button className="font-mono bg-primary text-primary-foreground hover:bg-primary/90" size="sm" disabled={cloneState !== "idle" && cloneState !== "done"} onClick={async () => {
+                    setSourceError("");
+                    setCloneState("creating");
+                    setCloneDetail("Creating an isolated worktree…");
+                    try {
+                      const r = await irisApi.createIsolatedSource();
+                      if (!r.ok) { setSourceError(r.error || "Could not create the source."); setCloneState("idle"); return; }
+                      pollJob(r.job);
+                    } catch (e) {
+                      setSourceError(e instanceof Error ? e.message : "Could not create the source.");
+                      setCloneState("idle");
+                    }
+                  }}>
+                    Create isolated source
+                  </Button>
+                </div>
               )}
               {cloneState !== "idle" && cloneState !== "done" && (
                 <div className="mt-3 flex items-center gap-3">
@@ -269,6 +303,9 @@ const GitHubPage = () => {
                   <div>
                     <p className="text-xs font-mono text-primary">Preparing source… {cloneState}</p>
                     <p className="text-[10px] font-mono text-muted-foreground truncate max-w-md">{cloneDetail}</p>
+                    <Button variant="outline" size="sm" className="font-mono text-[10px] mt-2" onClick={handleCancel}>
+                      Cancel
+                    </Button>
                   </div>
                 </div>
               )}

@@ -173,6 +173,24 @@ export const irisApi = {
       "/api/source/info",
     ),
 
+  createIsolatedSource: () =>
+    apiFetch<{ ok: boolean; job: string; state: string; error?: string }>(
+      "/api/source/create",
+      { method: "POST" },
+    ),
+
+  cancelSourceJob: (job: string) =>
+    apiFetch<{ ok: boolean; state: string; error?: string }>(
+      "/api/source/cancel",
+      { method: "POST", body: JSON.stringify({ job }) },
+    ),
+
+  resetSource: () =>
+    apiFetch<{ ok: boolean; path: string; repo: string | null; is_backend_repo: boolean }>(
+      "/api/source/reset",
+      { method: "POST" },
+    ),
+
   generateSSHKey: (name: string, type: string) =>
     apiFetch<{ status: string; public_key?: string; fingerprint?: string; error?: string }>(
       "/api/github/ssh-keys/generate",
