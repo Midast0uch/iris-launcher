@@ -1,5 +1,6 @@
-import { Activity, Cpu, HardDrive, Radio, Shield, Clock, WifiOff, Play, Loader2 } from "lucide-react";
-import { useState } from "react";
+import { Activity, Cpu, HardDrive, Radio, Shield, Clock, Play, Loader2 } from "lucide-react";
+import { useState, useEffect } from "react";
+import { irisApi } from "@/lib/iris-api";
 import { MetricCard, SectionHeader, StatusBadge, DataRow } from "@/components/dashboard/DashboardPrimitives";
 import { LiquidIcon } from "@/components/dashboard/LiquidIcon";
 import { AgentOrb } from "@/components/dashboard/AgentOrb";
@@ -25,22 +26,40 @@ const OverviewPage = () => {
   const { launcher, git, online, loading } = useIRISStatus();
   const uptime = useUptime(0);
   const [launchingWidget, setLaunchingWidget] = useState(false);
+  const [source, setSource] = useState<{ path: string; repo: string | null; is_backend_repo: boolean } | null>(null);
+  useEffect(() => { irisApi.getSourceInfo().then(setSource).catch(() => {}); }, []);
 
   const handleLaunchWidget = async () => {
     setLaunchingWidget(true);
     try {
-      // Open the IRIS Widget in a new tab — no spawn, no IPC, fully independent.
-      // Pass the current mode as a URL param so the widget renders in the right mode.
-      const baseUrl = import.meta.env.VITE_IRIS_APP_URL || "http://localhost:3000";
-      const url = mode ? `${baseUrl}?mode=${mode}` : baseUrl;
-      window.open(url, "_blank");
-      toast({ title: "Opening IRIS Widget", description: url });
+      // The widget is a WINDOW of this same Tauri app, so showing it is an IPC
+      // call, not a navigation.
+      //
+      // This used to be `window.open(url, "_blank")`, from when the widget was
+      // a separate browser app. Tauri intercepts window.open, so inside the
+      // launcher window the button did NOTHING AT ALL — no error, no tab, no
+      // widget. It looked broken in the most confusing way possible, because
+      // the status dot beside it was green (that reports the backend, which was
+      // fine) and the click had no visible effect.
+      const { invoke } = await import("@tauri-apps/api/core");
+      await invoke("launch_widget");
+      toast({ title: "IRIS Widget", description: "Bringing the widget forward" });
     } catch (err) {
-      toast({
-        title: "Launch failed",
-        description: String(err),
-        variant: "destructive",
-      });
+      // Not inside Tauri — someone has the launcher open in a plain browser.
+      // A tab is the only thing that can work there, and the mode rides in the
+      // url because there is no shared backend session to read it from.
+      try {
+        const baseUrl = import.meta.env.VITE_IRIS_APP_URL || "http://localhost:3000";
+        const url = mode ? `${baseUrl}?mode=${mode}` : baseUrl;
+        window.open(url, "_blank");
+        toast({ title: "Opening IRIS Widget", description: url });
+      } catch {
+        toast({
+          title: "Launch failed",
+          description: String(err),
+          variant: "destructive",
+        });
+      }
     } finally {
       // Small delay so the spinner is visible even on instant spawns
       setTimeout(() => setLaunchingWidget(false), 1500);
@@ -61,21 +80,13 @@ const OverviewPage = () => {
           description="IRIS backend status and diagnostics"
           action={
             <div className="flex items-center gap-3">
-              {!online && !loading && (
-                <span className="flex items-center gap-1.5 text-xs font-mono text-warning">
-                  <WifiOff className="h-3 w-3" /> Backend offline
-                </span>
-              )}
               <AgentOrb active={agentActive} size="md" />
-              <span className="text-xs font-mono text-success">
-                {agentActive ? "Agent Active" : "Agent Idle"}
-              </span>
               <motion.button
                 onClick={handleLaunchWidget}
                 disabled={launchingWidget}
                 whileHover={!launchingWidget ? { y: -1, transition: { type: "spring", stiffness: 400, damping: 22 } } : undefined}
                 whileTap={!launchingWidget ? { scale: 0.97 } : undefined}
-                className="glass-card ml-2 inline-flex items-center gap-2.5 rounded-xl px-3.5 py-2 text-xs font-mono uppercase tracking-[0.18em] text-foreground/80 hover:text-foreground disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-primary/20 transition-colors"
+                className="glass-card inline-flex items-center gap-2.5 rounded-xl px-3.5 py-2 text-xs font-mono uppercase tracking-[0.18em] text-foreground/80 hover:text-foreground disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-primary/20 transition-colors"
               >
                 <LiquidIcon
                   color={launchingWidget ? "primary" : "accent"}
@@ -142,10 +153,10 @@ const OverviewPage = () => {
               System Health
             </h3>
             <div className="space-y-0">
-              <DataRow label="Source Valid" value={loading ? "…" : sourceValid ? "✓ Valid" : "✗ Invalid"} />
-              <DataRow label="Drive Status" value={loading ? "…" : driveConnected ? "Connected" : "Disconnected"} />
-              <DataRow label="Version" value={version} />
-              <DataRow label="Biometric" value={identity ? "Active (TPM)" : "No identity"} />
+              <DataRow label="Source Valid" value={loading ? "…" : online ? (sourceValid ? "✓ Valid" : "✗ Invalid") : "Backend offline"} />
+              <DataRow label="Drive Status" value={loading ? "…" : online ? (driveConnected ? "Connected" : "Disconnected") : "Backend offline"} />
+              <DataRow label="Version" value={loading ? "…" : online ? version : "Backend offline"} />
+              <DataRow label="Biometric" value={loading ? "…" : online ? (identity ? "Active (TPM)" : "No identity") : "Backend offline"} />
               <DataRow label="Backend" value={loading ? "Connecting…" : online ? "Online" : "Offline"} />
             </div>
           </motion.div>
@@ -156,14 +167,17 @@ const OverviewPage = () => {
               Git Status
             </h3>
             <div className="space-y-0">
-              <DataRow label="Branch" value={git?.branch ?? (loading ? "…" : "—")} />
-              <DataRow label="State" value={git ? (git.clean ? "Clean" : "Uncommitted changes") : (loading ? "…" : "—")} />
-              <DataRow label="Last Commit" value={git?.lastCommit ?? "—"} />
-              <DataRow label="Message" value={git?.lastCommitMessage
+              {source && (
+                <DataRow label="Agent Source" value={source.repo ?? (source.is_backend_repo ? "IRIS install folder" : source.path)} />
+              )}
+              <DataRow label="Branch" value={loading ? "…" : online ? (git?.branch ?? "—") : "Backend offline"} />
+              <DataRow label="State" value={loading ? "…" : online ? (git ? (git.clean ? "Clean" : "Uncommitted changes") : "—") : "Backend offline"} />
+              <DataRow label="Last Commit" value={loading ? "…" : online ? (git?.lastCommit ?? "—") : "Backend offline"} />
+              <DataRow label="Message" value={loading ? "…" : online ? (git?.lastCommitMessage
                 ? <span className="text-xs truncate max-w-[200px] inline-block">{git.lastCommitMessage}</span>
                 : "—"
-              } />
-              <DataRow label="Last Good" value={git?.lastGoodCommit ?? "—"} />
+              ) : "Backend offline"} />
+              <DataRow label="Last Good" value={loading ? "…" : online ? (git?.lastGoodCommit ?? "—") : "Backend offline"} />
             </div>
           </motion.div>
         </motion.div>
