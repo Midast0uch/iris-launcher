@@ -13,12 +13,26 @@ const ProjectsPage = () => {
   const { data: projectsData } = useProjects();
   const projects: IRISProject[] = projectsData?.projects ?? [];
 
-  const [activeProject, setActiveProject] = useState<string | null>(null);
+  const [activeProject, setActiveProject] = useState<string | null>(projectsData?.active_project ?? null);
+  const [sourceError, setSourceError] = useState<string | null>(null);
   const [modeApplied, setModeApplied] = useState<string | null>(null);
   const [modeError, setModeError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const selectedProject = projects.find((p) => p.id === (activeProject ?? projects[0]?.id));
+
+  // Selecting a card persists the choice in the backend so it survives a
+  // restart. It does NOT move the backend's own checkout — that is the
+  // directory IRIS was started from and is shown on the Git page.
+  const handleSelect = async (id: string) => {
+    setActiveProject(id);
+    setSourceError(null);
+    try {
+      await irisApi.setActiveProject(id);
+    } catch (e) {
+      setSourceError((e as Error).message);
+    }
+  };
 
   // Selecting a card only highlights it. The backend has no endpoint that
   // changes the agent's source repo, so this button changes the MODE only and
@@ -64,6 +78,7 @@ const ProjectsPage = () => {
         <div className="space-y-3">
           {projects.map((project, i) => {
             const isActive = project.id === (activeProject ?? projects[0]?.id);
+            const isSource = project.id === projectsData?.active_project;
             return (
               <motion.div
                 key={project.id}
@@ -72,7 +87,7 @@ const ProjectsPage = () => {
                 transition={{ delay: i * 0.06, type: "spring" as const, stiffness: 300, damping: 25 }}
                 whileHover={{ y: -1, transition: { type: "spring", stiffness: 400, damping: 20 } }}
                 className={`glass-card rounded-2xl p-5 cursor-pointer ${isActive ? "border-primary/20" : ""}`}
-                onClick={() => setActiveProject(project.id)}
+                onClick={() => void handleSelect(project.id)}
               >
                 <div className="flex items-start justify-between">
                   <div className="flex items-start gap-3">
@@ -83,7 +98,8 @@ const ProjectsPage = () => {
                       <div className="flex items-center gap-2">
                         <h3 className="text-sm font-semibold text-foreground">{project.name}</h3>
                         {isActive && <StatusBadge status="dormant" label="SELECTED" />}
-                        {project.active && <StatusBadge status="online" label="ACTIVE" />}
+                        {isSource && <StatusBadge status="online" label="ACTIVE SOURCE" />}
+                        {sourceError && isActive && <span className="text-[10px] font-mono text-destructive">{sourceError}</span>}
                       </div>
                       <p className="text-xs font-mono text-muted-foreground mt-1">{project.path}</p>
                       {project.branch && (

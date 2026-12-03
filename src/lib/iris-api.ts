@@ -105,7 +105,12 @@ export const irisApi = {
     }),
 
   getProjects: () =>
-    apiFetch<{ projects: IRISProject[] }>("/api/projects"),
+    apiFetch<{ projects: IRISProject[]; active_project?: string | null }>("/api/projects"),
+
+  setActiveProject: (id: string) =>
+    apiFetch<{ status: string; active_project: string }>("/api/projects/active", {
+      method: "POST", body: JSON.stringify({ id }),
+    }),
 
   getLauncherStatus: () => apiFetch<LauncherStatus>("/api/launcher/status"),
 
