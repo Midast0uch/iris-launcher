@@ -23,15 +23,23 @@ export function useIRISMode() {
       // 1. Update AppContext immediately (local state)
       setAppMode(newMode);
 
-      // 2. Notify IRISVOICE backend (fire-and-forget — non-fatal if offline)
+      // 2. Notify the backend. A cold backend can refuse the first POST; a
+      //    swallowed failure left the UI showing Developer while the API gate
+      //    stayed Personal. Retry briefly and report the outcome instead.
       if (newMode) {
-        try {
-          await irisApi.setMode(newMode);
-          console.log(`[IRIS] mode synced to backend: ${newMode}`);
-        } catch (err) {
-          // Backend may not be running — that's ok, try again on reconnect
-          console.warn("[IRIS] backend unreachable — mode will sync on next connection", err);
+        let lastError: unknown;
+        for (let attempt = 1; attempt <= 3; attempt++) {
+          try {
+            await irisApi.setMode(newMode);
+            console.log(`[IRIS] mode synced to backend: ${newMode}`);
+            return;
+          } catch (err) {
+            lastError = err;
+            if (attempt < 3) await new Promise((r) => setTimeout(r, 1000));
+          }
         }
+        console.error("[IRIS] mode was NOT synced to the backend:", lastError);
+        window.dispatchEvent(new CustomEvent("iris-mode-sync-failed", { detail: { mode: newMode } }));
       }
     },
     [setAppMode]

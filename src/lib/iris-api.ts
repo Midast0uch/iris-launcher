@@ -190,4 +190,24 @@ export const irisApi = {
   getWorktreeStatus: () => apiFetch<WorktreeStatus>("/api/worktree/status"),
 
   getQRCodeUrl: (url: string) => `${BASE}/api/network/qrcode?url=${encodeURIComponent(url)}`,
+
+  // Post-quantum identity: the 12-word phrase is the recovery secret. The
+  // backend stores only its derived seed in the OS keychain; no endpoint
+  // returns the seed or the private key.
+  getDilithiumStatus: () => apiFetch<{
+    configured: boolean;
+    source: 'keyring' | 'env' | 'none';
+    key_source: string;
+    public_key?: string;
+  }>("/api/memory/dilithium/status"),
+
+  importDilithium: (phrase: string) => apiFetch<{ ok: boolean; public_key: string }>(
+    "/api/memory/dilithium/import",
+    { method: "POST", body: JSON.stringify({ phrase }) },
+  ),
+
+  generateDilithium: () => apiFetch<{ ok: boolean; phrase: string; public_key: string }>(
+    "/api/memory/dilithium/generate",
+    { method: "POST" },
+  ),
 };

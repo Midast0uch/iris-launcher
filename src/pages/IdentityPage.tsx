@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Fingerprint, Key, Radio, ShieldCheck, Copy, AlertTriangle, CheckCircle, Plus, ArrowRight, Download } from "lucide-react";
 import { SectionHeader, DataRow, StatusBadge, MetricCard } from "@/components/dashboard/DashboardPrimitives";
 import { LiquidIcon } from "@/components/dashboard/LiquidIcon";
@@ -8,16 +8,9 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { PageTransition } from "@/components/dashboard/PageTransition";
 import { AgentOrb } from "@/components/dashboard/AgentOrb";
 import { useApp } from "@/contexts/AppContext";
+import { irisApi } from "@/lib/iris-api";
 import { motion } from "framer-motion";
 import { useCallback } from "react";
-
-const SEED_PHRASE = ["quantum","shield","orbit","lattice","cipher","nexus","vector","prism","forge","pulse","drift","anchor"];
-
-function generateMockIdentity() {
-  const nodeId = Array.from({ length: 16 }, () => Math.floor(Math.random() * 16).toString(16)).join("");
-  const publicKey = "dil3-pk-" + Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join("");
-  return { nodeId, publicKey, createdAt: new Date().toISOString() };
-}
 
 type Flow = "idle" | "generating" | "display" | "verify" | "complete" | "import" | "import-verifying";
 
@@ -30,24 +23,60 @@ const IdentityPage = () => {
   const [copied, setCopied] = useState(false);
   const [importWords, setImportWords] = useState(Array(12).fill(""));
   const [importError, setImportError] = useState("");
+  const [generatedPhrase, setGeneratedPhrase] = useState<string[]>([]);
+  const [publicKey, setPublicKey] = useState("");
+  const [apiError, setApiError] = useState("");
+  const [busy, setBusy] = useState(false);
 
   const verifyIndices = [3, 8, 12];
 
-  const handleGenerate = useCallback(() => {
-    setFlow("generating");
-    setTimeout(() => setFlow("display"), 2800);
+  // A configured key is reported by the backend. The phrase and private key
+  // are never returned — only the public key, which is safe to display.
+  useEffect(() => {
+    let cancelled = false;
+    irisApi.getDilithiumStatus().then((s) => {
+      if (cancelled || !s.configured || !s.public_key) return;
+      setPublicKey(s.public_key);
+      setIdentity({ nodeId: s.public_key.slice(0, 16), publicKey: s.public_key, createdAt: new Date().toISOString() });
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [setIdentity]);
+
+  const handleGenerate = useCallback(async () => {
+    setBusy(true); setApiError(""); setFlow("generating");
+    try {
+      const result = await irisApi.generateDilithium();
+      setGeneratedPhrase(result.phrase.split(" "));
+      setPublicKey(result.public_key);
+      setFlow("display");
+    } catch (e) {
+      setApiError(e instanceof Error ? e.message : "Could not create the identity.");
+      setFlow("idle");
+    } finally { setBusy(false); }
   }, []);
 
   const handleVerify = () => {
-    const correct = verifyWords[0].toLowerCase().trim() === SEED_PHRASE[2] && verifyWords[1].toLowerCase().trim() === SEED_PHRASE[7] && verifyWords[2].toLowerCase().trim() === SEED_PHRASE[11];
-    if (correct) { setVerifyError(false); setIdentity(generateMockIdentity()); setFlow("complete"); }
-    else { setVerifyError(true); }
+    const correct = verifyWords[0].toLowerCase().trim() === generatedPhrase[2]
+      && verifyWords[1].toLowerCase().trim() === generatedPhrase[7]
+      && verifyWords[2].toLowerCase().trim() === generatedPhrase[11];
+    if (!correct) { setVerifyError(true); return; }
+    setVerifyError(false);
+    setIdentity({ nodeId: publicKey.slice(0, 16), publicKey, createdAt: new Date().toISOString() });
+    setFlow("complete");
   };
 
-  const handleImport = () => {
+  const handleImport = async () => {
     if (!importWords.every((w) => w.trim().length > 0)) { setImportError("Please fill in all 12 words."); return; }
-    setImportError(""); setFlow("import-verifying");
-    setTimeout(() => { setIdentity(generateMockIdentity()); setFlow("complete"); }, 2000);
+    setImportError(""); setBusy(true); setFlow("import-verifying");
+    try {
+      const result = await irisApi.importDilithium(importWords.join(" "));
+      setPublicKey(result.public_key);
+      setIdentity({ nodeId: result.public_key.slice(0, 16), publicKey: result.public_key, createdAt: new Date().toISOString() });
+      setFlow("complete");
+    } catch (e) {
+      setImportError(e instanceof Error ? e.message : "Could not import that phrase.");
+      setFlow("import");
+    } finally { setBusy(false); }
   };
 
   const handleCopy = () => {
@@ -98,6 +127,8 @@ const IdentityPage = () => {
       <div className="space-y-8">
         <SectionHeader title="Post-Quantum Identity" description="Generate or import a Dilithium3 keypair" />
 
+        {apiError && <div className="bg-destructive/10 border border-destructive/30 rounded-xl p-3 flex items-center gap-2"><AlertTriangle className="h-4 w-4 text-destructive" /><span className="text-xs text-destructive font-mono">{apiError}</span></div>}
+
         {flow === "idle" && (
           <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }} className="flex flex-col items-center justify-center py-12">
             <LiquidIcon color="primary" size="xl" bounce className="mb-6">
@@ -106,7 +137,7 @@ const IdentityPage = () => {
             <h2 className="text-lg font-semibold text-foreground mb-2">No Identity Found</h2>
             <p className="text-sm text-muted-foreground text-center max-w-sm mb-8 tracking-wide">Create a new post-quantum identity or restore an existing one from your recovery phrase.</p>
             <div className="flex flex-col sm:flex-row gap-3 w-full max-w-sm">
-              <Button onClick={handleGenerate} className="flex-1 font-mono bg-primary text-primary-foreground hover:bg-primary/90" size="lg"><Plus className="h-4 w-4 mr-2" />Create New</Button>
+              <Button onClick={handleGenerate} disabled={busy} className="flex-1 font-mono bg-primary text-primary-foreground hover:bg-primary/90" size="lg"><Plus className="h-4 w-4 mr-2" />Create New</Button>
               <Button onClick={() => setFlow("import")} variant="outline" className="flex-1 font-mono" size="lg"><Download className="h-4 w-4 mr-2" />Import Existing</Button>
             </div>
             <p className="text-[10px] text-muted-foreground mt-4 font-mono tracking-wider">NIST FIPS 204 · Dilithium3 · Hardware-backed</p>
@@ -141,7 +172,7 @@ const IdentityPage = () => {
               <p className="text-sm text-muted-foreground tracking-wide">Write these 12 words down on paper. This is the <span className="text-warning font-medium">only way</span> to recover your identity.</p>
             </div>
             <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-              {SEED_PHRASE.map((word, i) => (
+              {generatedPhrase.map((word, i) => (
                 <motion.div key={i} initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: i * 0.05, type: "spring" as const, stiffness: 400, damping: 20 }} className="glass-card rounded-xl p-3 text-center">
                   <span className="text-[10px] font-mono text-muted-foreground block mb-0.5">{i + 1}</span>
                   <span className="text-sm font-mono font-bold text-warning">{word}</span>
@@ -201,7 +232,7 @@ const IdentityPage = () => {
             {importError && <div className="bg-destructive/10 border border-destructive/30 rounded-xl p-3 flex items-center gap-2"><AlertTriangle className="h-4 w-4 text-destructive" /><span className="text-xs text-destructive font-mono">{importError}</span></div>}
             <div className="flex gap-3">
               <Button variant="outline" className="flex-1 font-mono" onClick={() => { setFlow("idle"); setImportWords(Array(12).fill("")); setImportError(""); }}>Back</Button>
-              <Button className="flex-1 font-mono bg-accent text-accent-foreground hover:bg-accent/90" onClick={handleImport}>Restore Identity<ArrowRight className="ml-2 h-4 w-4" /></Button>
+              <Button className="flex-1 font-mono bg-accent text-accent-foreground hover:bg-accent/90" disabled={busy} onClick={handleImport}>Restore Identity<ArrowRight className="ml-2 h-4 w-4" /></Button>
             </div>
           </motion.div>
         )}
