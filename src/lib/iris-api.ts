@@ -157,10 +157,10 @@ export const irisApi = {
       "/api/github/repos"
     ),
 
-  selectGitHubRepo: (full_name: string) =>
+  selectGitHubRepo: (full_name: string, path?: string) =>
     apiFetch<{ ok: boolean; state: string; job?: string; path: string; repo: string; error?: string }>(
       "/api/github/select-repo",
-      { method: "POST", body: JSON.stringify({ full_name }) },
+      { method: "POST", body: JSON.stringify({ full_name, path }) },
     ),
 
   getCloneStatus: (job: string) =>

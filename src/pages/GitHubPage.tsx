@@ -31,6 +31,7 @@ const GitHubPage = () => {
   const [cloneState, setCloneState] = useState<string>("idle");
   const [cloneDetail, setCloneDetail] = useState("");
   const [sourceError, setSourceError] = useState("");
+  const [clonePath, setClonePath] = useState("");
   const [tokenInput, setTokenInput] = useState("");
 
   const [sshStep, setSSHStep] = useState<SSHStep>("list");
@@ -101,7 +102,7 @@ const GitHubPage = () => {
     setCloneState("starting");
     setCloneDetail("Checking access…");
     try {
-      const result = await irisApi.selectGitHubRepo(repoName);
+      const result = await irisApi.selectGitHubRepo(repoName, clonePath.trim() || undefined);
       if (!result.ok) { setSourceError(result.error || "Could not select that repo."); setCloneState("idle"); return; }
       setSourcePath(result.path);
       if (result.state === "done") { setCloneState("done"); setCloneDetail("Ready"); loadSource(); return; }
@@ -271,6 +272,21 @@ const GitHubPage = () => {
                   </div>
                 </div>
               )}
+              <div className="mt-4">
+                <label htmlFor="clone-path" className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider block mb-1.5">
+                  Local folder (leave empty for the default)
+                </label>
+                <Input
+                  id="clone-path"
+                  value={clonePath}
+                  onChange={(e) => setClonePath(e.target.value)}
+                  placeholder="Documents\IRIS\repos\<repo name>"
+                  className="font-mono text-xs glass-subtle border-0 text-foreground"
+                />
+                <p className="text-[10px] text-muted-foreground mt-1">
+                  Use an empty folder or an existing checkout. IRIS will not overwrite your files.
+                </p>
+              </div>
               {sourceError && <p className="mt-3 text-xs font-mono text-destructive">{sourceError}</p>}
             </div>
 
