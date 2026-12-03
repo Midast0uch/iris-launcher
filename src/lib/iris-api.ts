@@ -173,10 +173,10 @@ export const irisApi = {
       "/api/source/info",
     ),
 
-  createIsolatedSource: () =>
+  createIsolatedSource: (path?: string) =>
     apiFetch<{ ok: boolean; job: string; state: string; error?: string }>(
       "/api/source/create",
-      { method: "POST" },
+      { method: "POST", body: JSON.stringify({ path }) },
     ),
 
   cancelSourceJob: (job: string) =>

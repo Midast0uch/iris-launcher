@@ -31,7 +31,7 @@ const GitHubPage = () => {
   const [cloneState, setCloneState] = useState<string>("idle");
   const [cloneDetail, setCloneDetail] = useState("");
   const [sourceError, setSourceError] = useState("");
-  const [clonePath, setClonePath] = useState("");
+  const [clonePath, setClonePath] = useState(() => localStorage.getItem("iris-source-folder") || "");
   const [tokenInput, setTokenInput] = useState("");
 
   const [sshStep, setSSHStep] = useState<SSHStep>("list");
@@ -85,6 +85,9 @@ const GitHubPage = () => {
       },
     });
   };
+
+  // The chosen folder persists across navigation, so it does not revert.
+  useEffect(() => { localStorage.setItem("iris-source-folder", clonePath); }, [clonePath]);
 
   // The selected source lives in the backend, so it survives navigation and
   // restarts. Read it on mount and after a clone completes.
@@ -285,7 +288,7 @@ const GitHubPage = () => {
                     setCloneState("creating");
                     setCloneDetail("Creating an isolated worktree…");
                     try {
-                      const r = await irisApi.createIsolatedSource();
+                      const r = await irisApi.createIsolatedSource(clonePath.trim() || undefined);
                       if (!r.ok) { setSourceError(r.error || "Could not create the source."); setCloneState("idle"); return; }
                       pollJob(r.job);
                     } catch (e) {
