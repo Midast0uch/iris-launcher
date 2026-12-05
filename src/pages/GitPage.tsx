@@ -3,7 +3,6 @@ import { SectionHeader, StatusBadge, MetricCard } from "@/components/dashboard/D
 import { LiquidIcon } from "@/components/dashboard/LiquidIcon";
 import { Button } from "@/components/ui/button";
 import { PageTransition } from "@/components/dashboard/PageTransition";
-import GitHubGate from "@/components/dashboard/GitHubGate";
 import { motion } from "framer-motion";
 import { useState, useEffect } from "react";
 import { useGitStatus, useGitLog, useCommitAll, useRollback, useBackendOnline, useWorktreeStatus } from "@/hooks/use-iris-backend";
@@ -48,8 +47,7 @@ const GitPage = () => {
   };
 
   return (
-    <GitHubGate>
-      <PageTransition variant="slide-up">
+    <PageTransition variant="slide-up">
         <div className="space-y-8">
           <SectionHeader
             title="Git & Source Control"
@@ -258,8 +256,7 @@ const GitPage = () => {
             )}
           </div>
         </div>
-      </PageTransition>
-    </GitHubGate>
+    </PageTransition>
   );
 };
 
