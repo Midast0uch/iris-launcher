@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Fingerprint, Key, Radio, ShieldCheck, Copy, AlertTriangle, CheckCircle, Plus, ArrowRight, Download, Loader2, LifeBuoy, RefreshCw, XCircle } from "lucide-react";
+import { Fingerprint, Key, Radio, ShieldCheck, Copy, AlertTriangle, CheckCircle, Plus, ArrowRight, Download, Loader2, LifeBuoy, RefreshCw, XCircle, Eye, EyeOff } from "lucide-react";
 import { SectionHeader, DataRow, StatusBadge, MetricCard } from "@/components/dashboard/DashboardPrimitives";
 import { LiquidIcon } from "@/components/dashboard/LiquidIcon";
 import { Button } from "@/components/ui/button";
@@ -33,6 +33,8 @@ const IdentityPage = () => {
   const [verifyWords, setVerifyWords] = useState(["", "", ""]);
   const [verifyError, setVerifyError] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [showKey, setShowKey] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
   const [importWords, setImportWords] = useState(Array(12).fill(""));
   const [importError, setImportError] = useState("");
   const [generatedPhrase, setGeneratedPhrase] = useState<string[]>([]);
@@ -150,7 +152,11 @@ const IdentityPage = () => {
   };
 
   const handleCopy = () => {
-    if (identity) { navigator.clipboard.writeText(identity.publicKey); setCopied(true); setTimeout(() => setCopied(false), 2000); }
+    if (!identity) return;
+    navigator.clipboard.writeText(identity.publicKey)
+      .then(() => setCopied(true))
+      .catch((e) => { console.error("[IRIS] copy failed:", e); setCopyFailed(true); })
+      .finally(() => setTimeout(() => { setCopied(false); setCopyFailed(false); }, 2000));
   };
 
   const createdDate = identity?.createdAt ? new Date(identity.createdAt) : null;
@@ -181,10 +187,25 @@ const IdentityPage = () => {
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-sm font-semibold text-foreground">Public Key</h3>
               <Button variant="outline" size="sm" onClick={handleCopy} className="h-7 text-xs font-mono">
-                <Copy className="h-3 w-3 mr-1" />{copied ? "Copied" : "Copy"}
+                <Copy className="h-3 w-3 mr-1" />{copied ? "Copied" : copyFailed ? "Copy failed" : "Copy"}
               </Button>
             </div>
-            <div className="glass-subtle rounded-xl p-3 font-mono text-xs text-primary break-all leading-relaxed">{identity.publicKey}</div>
+            {/* The Dilithium key is ~3,900 hex characters: hidden by default,
+                copied whole. People share invites, not this key. */}
+            {showKey ? (
+              <div className="glass-subtle rounded-xl p-3 font-mono text-xs text-primary break-all leading-relaxed max-h-48 overflow-y-auto">{identity.publicKey}</div>
+            ) : (
+              <div className="glass-subtle rounded-xl p-3 font-mono text-xs text-muted-foreground">
+                <span className="text-primary">{identity.publicKey.slice(0, 8)}</span> ···· <span className="text-primary">{identity.publicKey.slice(-8)}</span>
+                <span className="ml-2 text-[10px]">({identity.publicKey.length / 2} bytes, hidden)</span>
+              </div>
+            )}
+            <div className="flex items-center justify-between mt-3">
+              <p className="text-[10px] text-muted-foreground tracking-wide">You never type this key. Copy it only to check it or to give it to a tool.</p>
+              <Button variant="ghost" size="sm" onClick={() => setShowKey((v) => !v)} className="h-7 text-xs font-mono shrink-0">
+                {showKey ? <EyeOff className="h-3 w-3 mr-1" /> : <Eye className="h-3 w-3 mr-1" />}{showKey ? "Hide" : "Show"}
+              </Button>
+            </div>
           </div>
 
           <div className="glass-card rounded-2xl p-6">
