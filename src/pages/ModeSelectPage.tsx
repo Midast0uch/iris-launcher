@@ -9,8 +9,6 @@ const ModeSelectPage = () => {
   const { setMode } = useIRISMode();
   const navigate = useNavigate();
 
-  const IRIS_APP_URL = import.meta.env.VITE_IRIS_APP_URL || "http://localhost:3000";
-
   const handleSelect = async (mode: "personal" | "developer") => {
     // Navigate FIRST — setMode triggers a re-render that can unmount this
     // component, making the navigate() closure stale. Navigating before
@@ -77,7 +75,7 @@ const ModeSelectPage = () => {
             </LiquidIcon>
             <h3 className="text-base font-semibold text-foreground mb-1.5 tracking-tight">Developer Mode</h3>
             <p className="text-xs text-muted-foreground mb-5 leading-relaxed tracking-wide">
-              Full source access, git integration, diff review, and rebuild pipeline. Requires external drive for source verification.
+              Full source access, git integration, diff review, and rebuild pipeline.
             </p>
             <div className="flex items-center gap-1 text-xs font-mono text-accent opacity-0 group-hover:opacity-100 transition-opacity duration-300">
               <span>Select</span>

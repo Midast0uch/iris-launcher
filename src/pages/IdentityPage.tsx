@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Fingerprint, Key, Radio, ShieldCheck, Copy, AlertTriangle, CheckCircle, Plus, ArrowRight, Download } from "lucide-react";
+import { Fingerprint, Key, Radio, ShieldCheck, Copy, AlertTriangle, CheckCircle, Plus, ArrowRight, Download, Loader2 } from "lucide-react";
 import { SectionHeader, DataRow, StatusBadge, MetricCard } from "@/components/dashboard/DashboardPrimitives";
 import { LiquidIcon } from "@/components/dashboard/LiquidIcon";
 import { Button } from "@/components/ui/button";
@@ -15,7 +15,7 @@ import { useCallback } from "react";
 type Flow = "idle" | "generating" | "display" | "verify" | "complete" | "import" | "import-verifying";
 
 const IdentityPage = () => {
-  const { identity, setIdentity } = useApp();
+  const { identity, setIdentity, clearIdentity, isHydrated } = useApp();
   const [flow, setFlow] = useState<Flow>("idle");
   const [acknowledged, setAcknowledged] = useState(false);
   const [verifyWords, setVerifyWords] = useState(["", "", ""]);
@@ -27,20 +27,35 @@ const IdentityPage = () => {
   const [publicKey, setPublicKey] = useState("");
   const [apiError, setApiError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [keySource, setKeySource] = useState("");
 
   const verifyIndices = [3, 8, 12];
 
-  // A configured key is reported by the backend. The phrase and private key
-  // are never returned — only the public key, which is safe to display.
+  // The backend is the source of truth for whether an identity exists. The
+  // phrase and private key are never returned - only the public key, which is
+  // safe to display. createdAt is set when an identity is generated or imported
+  // and kept in the stored identity; it is never reset on mount. Wait for the
+  // stored identity to load first, or it would be overwritten here.
   useEffect(() => {
+    if (!isHydrated) return;
     let cancelled = false;
     irisApi.getDilithiumStatus().then((s) => {
-      if (cancelled || !s.configured || !s.public_key) return;
+      if (cancelled) return;
+      if (!s.configured || !s.public_key) {
+        // Stale local record: the backend has no key, so drop it.
+        if (identity) clearIdentity();
+        return;
+      }
       setPublicKey(s.public_key);
-      setIdentity({ nodeId: s.public_key.slice(0, 16), publicKey: s.public_key, createdAt: new Date().toISOString() });
-    }).catch(() => {});
+      setKeySource(s.source === "keyring" ? "OS Keychain" : s.source === "env" ? "Environment variable" : "");
+      if (!identity || identity.publicKey !== s.public_key) {
+        // Key exists but this launcher never saw it created: creation time unknown.
+        setIdentity({ nodeId: s.public_key.slice(0, 16), publicKey: s.public_key, createdAt: "" });
+      }
+    }).catch((e) => console.error("[IRIS] identity status unavailable:", e));
     return () => { cancelled = true; };
-  }, [setIdentity]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isHydrated]);
 
   const handleGenerate = useCallback(async () => {
     setBusy(true); setApiError(""); setFlow("generating");
@@ -83,19 +98,20 @@ const IdentityPage = () => {
     if (identity) { navigator.clipboard.writeText(identity.publicKey); setCopied(true); setTimeout(() => setCopied(false), 2000); }
   };
 
+  const createdDate = identity?.createdAt ? new Date(identity.createdAt) : null;
+
   if (identity && flow !== "complete") {
     return (
       <PageTransition variant="scale">
         <div className="space-y-8">
-          <SectionHeader title="Post-Quantum Identity" description="Dilithium3 keypair with biometric protection via OS keychain" />
+          <SectionHeader title="Post-Quantum Identity" description="Dilithium3 keypair stored by the IRIS backend" />
           <div className="flex flex-wrap gap-2">
             <StatusBadge status="online" label="IDENTITY ACTIVE" />
-            <StatusBadge status="online" label="BIOMETRIC ON" />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <MetricCard label="Node ID" value={identity.nodeId.slice(0, 8)} icon={<Radio className="h-4 w-4" />} accent="primary" subtitle="Truncated — full 16 chars" />
             <MetricCard label="Algorithm" value="Dilithium3" icon={<ShieldCheck className="h-4 w-4" />} accent="accent" subtitle="NIST FIPS 204" />
-            <MetricCard label="Created" value={new Date(identity.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })} icon={<Key className="h-4 w-4" />} accent="success" subtitle={new Date(identity.createdAt).getFullYear().toString()} />
+            <MetricCard label="Created" value={createdDate ? createdDate.toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "Unknown"} icon={<Key className="h-4 w-4" />} accent="success" subtitle={createdDate ? createdDate.getFullYear().toString() : "Not recorded"} />
           </div>
           <div className="glass-card rounded-2xl p-6">
             <h3 className="text-sm font-semibold text-foreground mb-5 flex items-center gap-3">
@@ -103,10 +119,8 @@ const IdentityPage = () => {
               Identity Details
             </h3>
             <DataRow label="Full Node ID" value={identity.nodeId} />
-            <DataRow label="Network Status" value="DORMANT" />
-            <DataRow label="Biometric Guard" value="Active (Windows Hello / Touch ID)" />
-            <DataRow label="Key Storage" value="OS Keychain (hardware-backed)" />
-            <DataRow label="Created At" value={new Date(identity.createdAt).toLocaleString()} />
+            {keySource && <DataRow label="Key Storage" value={keySource} />}
+            <DataRow label="Created At" value={createdDate ? createdDate.toLocaleString() : "Unknown"} />
           </div>
           <div className="glass-card rounded-2xl p-6">
             <div className="flex items-center justify-between mb-4">
@@ -140,7 +154,7 @@ const IdentityPage = () => {
               <Button onClick={handleGenerate} disabled={busy} className="flex-1 font-mono bg-primary text-primary-foreground hover:bg-primary/90" size="lg"><Plus className="h-4 w-4 mr-2" />Create New</Button>
               <Button onClick={() => setFlow("import")} variant="outline" className="flex-1 font-mono" size="lg"><Download className="h-4 w-4 mr-2" />Import Existing</Button>
             </div>
-            <p className="text-[10px] text-muted-foreground mt-4 font-mono tracking-wider">NIST FIPS 204 · Dilithium3 · Hardware-backed</p>
+            <p className="text-[10px] text-muted-foreground mt-4 font-mono tracking-wider">NIST FIPS 204 · Dilithium3</p>
           </motion.div>
         )}
 
@@ -151,14 +165,7 @@ const IdentityPage = () => {
               <h2 className="text-lg font-semibold text-foreground">Generating Keypair</h2>
               <p className="text-sm text-muted-foreground font-mono">Dilithium3 (NIST FIPS 204)</p>
             </div>
-            <div className="space-y-3 w-full max-w-xs">
-              {["Collecting entropy", "Deriving lattice parameters", "Generating keypair"].map((label, i) => (
-                <motion.div key={label} initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.7, type: "spring" as const, stiffness: 300, damping: 25 }} className="flex items-center gap-3 text-xs font-mono">
-                  <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse-glow" />
-                  <span className="text-primary">{label}</span>
-                </motion.div>
-              ))}
-            </div>
+            <Loader2 className="h-5 w-5 animate-spin text-primary" />
           </div>
         )}
 
@@ -254,7 +261,7 @@ const IdentityPage = () => {
             </div>
             <div className="space-y-2">
               <h2 className="text-lg font-semibold text-foreground">Identity Ready</h2>
-              <p className="text-sm text-muted-foreground tracking-wide">Your keypair is stored in the OS keychain with biometric protection.</p>
+              <p className="text-sm text-muted-foreground tracking-wide">Your keypair is stored by the IRIS backend.</p>
             </div>
             <Button className="font-mono bg-primary text-primary-foreground hover:bg-primary/90" onClick={() => setFlow("idle")}>View Identity Details<ArrowRight className="ml-2 h-4 w-4" /></Button>
           </motion.div>

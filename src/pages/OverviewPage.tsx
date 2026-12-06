@@ -5,11 +5,13 @@ import { MetricCard, SectionHeader, StatusBadge, DataRow } from "@/components/da
 import { LiquidIcon } from "@/components/dashboard/LiquidIcon";
 import { AgentOrb } from "@/components/dashboard/AgentOrb";
 import { toast } from "@/hooks/use-toast";
-import { useUptime } from "@/hooks/use-uptime";
 import { useIRISStatus } from "@/hooks/use-iris-status";
+import { useBackendStatus } from "@/hooks/use-backend-status";
+import { timeAgo } from "@/lib/utils";
 import { PageTransition } from "@/components/dashboard/PageTransition";
 import { useApp } from "@/contexts/AppContext";
 import { motion } from "framer-motion";
+import { useQuery } from "@tanstack/react-query";
 
 const stagger = {
   hidden: {},
@@ -24,10 +26,40 @@ const item = {
 const OverviewPage = () => {
   const { identity, mode } = useApp();
   const { launcher, git, online, loading } = useIRISStatus();
-  const uptime = useUptime(0);
+  const backend = useBackendStatus();
+  // The node ID comes from the backend's identity, not from this window's
+  // localStorage: each window origin has its own storage, so a stored copy
+  // showed "—" in one window while the Identity page showed the real key.
+  const { data: dilithium } = useQuery({
+    queryKey: ["iris", "dilithium", "status"],
+    queryFn: () => irisApi.getDilithiumStatus(),
+    enabled: online,
+    staleTime: 30_000,
+    retry: false,
+  });
+  const nodeId = dilithium?.configured && dilithium.public_key
+    ? dilithium.public_key.slice(0, 8)
+    : identity?.nodeId.slice(0, 8);
+  const devMode = mode === "developer";
+  const [version, setVersion] = useState("dev build");
+  useEffect(() => {
+    if (!("__TAURI_INTERNALS__" in window)) return;
+    import("@tauri-apps/api/app")
+      .then((m) => m.getVersion())
+      .then(setVersion)
+      .catch(() => {});
+  }, []);
   const [launchingWidget, setLaunchingWidget] = useState(false);
   const [source, setSource] = useState<{ path: string; repo: string | null; is_backend_repo: boolean } | null>(null);
-  useEffect(() => { irisApi.getSourceInfo().then(setSource).catch(() => {}); }, []);
+  // Refresh with the same cadence as the other status fields so the source row
+  // always matches the backend, even after the user changes it mid-session.
+  useEffect(() => {
+    if (!devMode || !online) return;
+    const read = () => irisApi.getSourceInfo().then(setSource).catch(() => {});
+    read();
+    const t = setInterval(read, 30000);
+    return () => clearInterval(t);
+  }, [devMode, online]);
 
   const handleLaunchWidget = async () => {
     setLaunchingWidget(true);
@@ -67,9 +99,7 @@ const OverviewPage = () => {
   };
 
   const agentActive = launcher?.agentActive ?? false;
-  const driveConnected = launcher?.driveConnected ?? false;
   const pendingWriteCount = launcher?.pendingWrites ?? 0;
-  const version = launcher?.version ?? "—";
   const sourceValid = launcher?.sourceValid ?? false;
 
   return (
@@ -107,9 +137,13 @@ const OverviewPage = () => {
         />
 
         <motion.div className="flex flex-wrap gap-2" variants={stagger} initial="hidden" animate="show">
-          <StatusBadge status={online ? "online" : "offline"} label={online ? "BACKEND ONLINE" : "BACKEND OFFLINE"} />
-          <StatusBadge status={agentActive ? "online" : "offline"} label={agentActive ? "AGENT ACTIVE" : "AGENT IDLE"} />
-          <StatusBadge status={driveConnected ? "online" : "warning"} label={driveConnected ? "DRIVE OK" : "DRIVE DISCONNECTED"} />
+          <StatusBadge
+            status={online ? "online" : backend.state === "offline" ? "offline" : "warning"}
+            label={backend.label.toUpperCase()}
+          />
+          {online && (
+            <StatusBadge status={agentActive ? "online" : "warning"} label={agentActive ? "AGENT READY" : "AGENT STARTING"} />
+          )}
           {pendingWriteCount > 0 && (
             <StatusBadge status="warning" label={`${pendingWriteCount} PENDING WRITES`} />
           )}
@@ -125,10 +159,10 @@ const OverviewPage = () => {
           />
           <MetricCard
             label="Uptime"
-            value={launcher?.uptime ?? uptime}
+            value={online ? (launcher?.uptime ?? "—") : "Offline"}
             icon={<Clock className="h-4 w-4" />}
-            accent="success"
-            subtitle="Backend uptime"
+            accent={online ? "success" : "warning"}
+            subtitle={online ? "Backend uptime" : "Backend not running"}
           />
           <MetricCard
             label="Pending Reviews"
@@ -139,7 +173,7 @@ const OverviewPage = () => {
           />
           <MetricCard
             label="Node ID"
-            value={identity ? identity.nodeId.slice(0, 8) : "—"}
+            value={nodeId ?? "—"}
             icon={<Radio className="h-4 w-4" />}
             accent="primary"
             subtitle="Post-quantum identity"
@@ -154,10 +188,11 @@ const OverviewPage = () => {
             </h3>
             <div className="space-y-0">
               <DataRow label="Source Valid" value={loading ? "…" : online ? (sourceValid ? "✓ Valid" : "✗ Invalid") : "Backend offline"} />
-              <DataRow label="Drive Status" value={loading ? "…" : online ? (driveConnected ? "Connected" : "Disconnected") : "Backend offline"} />
-              <DataRow label="Version" value={loading ? "…" : online ? version : "Backend offline"} />
-              <DataRow label="Biometric" value={loading ? "…" : online ? (identity ? "Active (TPM)" : "No identity") : "Backend offline"} />
-              <DataRow label="Backend" value={loading ? "Connecting…" : online ? "Online" : "Offline"} />
+              <DataRow label="Version" value={version} />
+              <DataRow
+                label="Backend"
+                value={backend.detail ? `${backend.label} (${backend.detail})` : backend.label}
+              />
             </div>
           </motion.div>
 
@@ -167,17 +202,22 @@ const OverviewPage = () => {
               Git Status
             </h3>
             <div className="space-y-0">
-              {source && (
+              {devMode && source && (
                 <DataRow label="Agent Source" value={source.repo ?? (source.is_backend_repo ? "IRIS install folder" : source.path)} />
               )}
-              <DataRow label="Branch" value={loading ? "…" : online ? (git?.branch ?? "—") : "Backend offline"} />
-              <DataRow label="State" value={loading ? "…" : online ? (git ? (git.clean ? "Clean" : "Uncommitted changes") : "—") : "Backend offline"} />
-              <DataRow label="Last Commit" value={loading ? "…" : online ? (git?.lastCommit ?? "—") : "Backend offline"} />
-              <DataRow label="Message" value={loading ? "…" : online ? (git?.lastCommitMessage
-                ? <span className="text-xs truncate max-w-[200px] inline-block">{git.lastCommitMessage}</span>
-                : "—"
-              ) : "Backend offline"} />
-              <DataRow label="Last Good" value={loading ? "…" : online ? (git?.lastGoodCommit ?? "—") : "Backend offline"} />
+              {devMode ? (
+                <>
+                  <DataRow label="Branch" value={loading ? "…" : online ? (git?.branch ?? "—") : "Backend offline"} />
+                  <DataRow label="State" value={loading ? "…" : online ? (git ? (git.clean ? "Clean" : "Uncommitted changes") : "—") : "Backend offline"} />
+                  <DataRow label="Last Commit" value={loading ? "…" : online ? (git?.lastCommit ? `${git.lastCommit} · ${timeAgo(git.lastCommitTime)}` : "—") : "Backend offline"} />
+                  <DataRow label="Message" value={loading ? "…" : online ? (git?.lastCommitMessage
+                    ? <span className="text-xs truncate max-w-[200px] inline-block">{git.lastCommitMessage}</span>
+                    : "—"
+                  ) : "Backend offline"} />
+                </>
+              ) : (
+                <DataRow label="Git" value="Available in Developer mode" />
+              )}
             </div>
           </motion.div>
         </motion.div>

@@ -26,6 +26,19 @@ const config: Config = {
           DEFAULT: "hsl(var(--destructive))",
           foreground: "hsl(var(--destructive-foreground))",
         },
+        // --success and --warning have existed in index.css since the theme was
+        // written, but were never mapped here. Tailwind silently drops a class
+        // it has no colour for, so `bg-success` and `bg-warning` emitted
+        // NOTHING: the status dots for "online" and "warning" had no fill at
+        // all, and the only cue left was a glow hardcoded to light-theme HSLs.
+        success: {
+          DEFAULT: "hsl(var(--success))",
+          foreground: "hsl(var(--success-foreground))",
+        },
+        warning: {
+          DEFAULT: "hsl(var(--warning))",
+          foreground: "hsl(var(--warning-foreground))",
+        },
         muted: {
           DEFAULT: "hsl(var(--muted))",
           foreground: "hsl(var(--muted-foreground))",

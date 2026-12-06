@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { Component, useEffect, useRef, type ErrorInfo, type ReactNode } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -12,10 +12,35 @@ import { ThemeProvider } from "@/contexts/ThemeContext";
 import { ParallaxBackground } from "@/components/dashboard/ParallaxBackground";
 import { ThemeToggle } from "@/components/dashboard/ThemeToggle";
 import { AnimatedRoutes } from "@/components/AnimatedRoutes";
-import FirstRunPage from "./pages/FirstRunPage";
 import ModeSelectPage from "./pages/ModeSelectPage";
 
 const queryClient = new QueryClient();
+
+// A render error in a page would otherwise leave a blank window.
+class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state = { error: null as Error | null };
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error("[IRIS] launcher render error:", error, info.componentStack);
+  }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div className="min-h-[50vh] flex flex-col items-center justify-center gap-4 text-center">
+        <p className="text-sm font-semibold text-foreground">Something went wrong in the launcher.</p>
+        <p className="text-xs font-mono text-destructive max-w-md break-words">{this.state.error.message}</p>
+        <button
+          onClick={() => window.location.reload()}
+          className="glass-card rounded-xl px-4 py-2 text-xs font-mono uppercase tracking-[0.18em] text-foreground/80 hover:text-foreground"
+        >
+          Reload
+        </button>
+      </div>
+    );
+  }
+}
 
 const DashboardLayout = () => (
   <SidebarProvider>
@@ -34,7 +59,9 @@ const DashboardLayout = () => (
         </header>
         <main className="flex-1 p-6 overflow-auto">
           <div className="max-w-5xl mx-auto">
-            <AnimatedRoutes />
+            <ErrorBoundary>
+              <AnimatedRoutes />
+            </ErrorBoundary>
           </div>
         </main>
       </div>
@@ -90,7 +117,6 @@ const AppRoutes = () => {
   // the same routes and only swapping the *-route element we avoid that bug.
   return (
     <Routes>
-      <Route path="/first-run" element={<div className="min-h-screen"><FirstRunPage /></div>} />
       <Route path="/mode-select" element={<ModeSelectPage />} />
       <Route
         path="*"

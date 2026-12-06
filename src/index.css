@@ -7,22 +7,22 @@
 @layer base {
   :root,
   .dark {
-    --background: 212 60% 3%;
+    --background: 212 58% 4%;
     --foreground: 0 0% 96%;
 
-    --card: 205 50% 5% / 0.9;
+    --card: 205 50% 9% / 0.55;
     --card-foreground: 0 0% 96%;
 
-    --popover: 208 55% 4% / 0.96;
+    --popover: 208 55% 7% / 0.88;
     --popover-foreground: 0 0% 96%;
 
     --primary: 191 100% 50%;
     --primary-foreground: 205 100% 6%;
 
-    --secondary: 205 40% 9% / 0.55;
+    --secondary: 205 42% 12% / 0.45;
     --secondary-foreground: 195 12% 80%;
 
-    --muted: 205 35% 8% / 0.5;
+    --muted: 205 38% 11% / 0.42;
     --muted-foreground: 197 14% 55%;
 
     --accent: 175 85% 48%;
@@ -31,19 +31,24 @@
     --destructive: 0 68% 52%;
     --destructive-foreground: 0 0% 100%;
 
-    --success: 152 60% 48%;
-    --success-foreground: 0 0% 100%;
+    /* Mint, not forest. 152 60% 48% is a desaturated green that reads as murky
+       beside a cyan primary (191) and a teal accent (175) — it belongs to a
+       different palette. 162 at high saturation sits in the same family as
+       those two, so "online" reads as the theme lighting up rather than as a
+       borrowed traffic light. */
+    --success: 162 88% 52%;
+    --success-foreground: 165 100% 6%;
 
     --warning: 40 90% 54%;
     --warning-foreground: 40 100% 10%;
 
     --border: 191 100% 50% / 0.20;
-    --input: 205 40% 8% / 0.55;
+    --input: 205 42% 11% / 0.48;
     --ring: 191 100% 50%;
 
     --radius: 1rem;
 
-    --sidebar-background: 210 60% 2.5% / 0.6;
+    --sidebar-background: 210 58% 5% / 0.45;
     --sidebar-foreground: 197 12% 70%;
     --sidebar-primary: 191 100% 50%;
     --sidebar-primary-foreground: 205 100% 6%;
@@ -61,21 +66,22 @@
     --font-mono: 'JetBrains Mono', monospace;
     --font-display: 'Space Grotesk', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 
-    /* Glassmorphism — the AmbientCrawlTier card's recipe, token for token.
-       That card's own note explains why: a translucent glass panel let the
-       background bleed through and washed out both the mark and the type, so
-       the whole surface became the WELL instead — a deep, nearly opaque
-       radial ground, a hard inner shadow, and a glow rim. This is that,
-       expressed through the launcher's existing tokens. Only the DARK theme
-       changes; .light keeps its own recipe below.
-       The blur amounts live in the .glass* utilities, not here, and are left
-       alone because they are shared with the light theme — and against a
-       ground this opaque the blur is a subtle lift, not the effect. */
-    --glass-bg: radial-gradient(120% 160% at 50% 0%, hsl(203 50% 5% / 0.97) 0%, hsl(210 64% 2% / 0.985) 70%, hsl(214 71% 1.5% / 0.99) 100%);
-    --glass-border: hsl(191 100% 50% / 0.50);
-    --glass-highlight: hsl(191 100% 50% / 0.28);
-    --glass-inner-glow: inset 0 1px 0 0 hsl(191 100% 50% / 0.29), inset 0 0 26px hsl(0 0% 0% / 0.95);
-    --glass-outer-shadow: 0 0 0 1px hsl(0 0% 0% / 0.7), 0 0 26px hsl(191 100% 50% / 0.24), 0 10px 30px hsl(0 0% 0% / 0.7);
+    /* Glassmorphism — the AmbientCrawlTier card's colour language, but GLASS.
+       The first pass copied that card's ground literally, at 0.97-0.99 alpha.
+       That is right for a small counter floating over a busy widget, and wrong
+       for a full window: it made every panel a solid slab, and it hid the
+       blur(40px) the .glass utilities were already applying, because there was
+       nothing translucent for the blur to show through.
+       So: same cyan rim, same top-lit radial, but the ground is now in the
+       0.5-0.7 band where the blur actually reads, and the inner shadow is a
+       soft blue-black instead of near-solid black. Only the DARK theme changes;
+       .light keeps its own recipe below, and the blur amounts stay in the
+       .glass* utilities where both themes share them. */
+    --glass-bg: radial-gradient(120% 160% at 50% 0%, hsl(203 55% 13% / 0.52) 0%, hsl(208 60% 8% / 0.60) 62%, hsl(212 65% 5% / 0.66) 100%);
+    --glass-border: hsl(191 100% 50% / 0.40);
+    --glass-highlight: hsl(191 100% 50% / 0.22);
+    --glass-inner-glow: inset 0 1px 0 0 hsl(191 100% 50% / 0.26), inset 0 0 30px hsl(206 60% 4% / 0.5);
+    --glass-outer-shadow: 0 0 0 1px hsl(0 0% 0% / 0.45), 0 0 26px hsl(191 100% 50% / 0.20), 0 12px 34px hsl(0 0% 0% / 0.55);
 
     /* Liquid icon — unified tokens */
     --liquid-icon-bg: linear-gradient(145deg, hsl(0 0% 100% / 0.12) 0%, hsl(0 0% 100% / 0.04) 40%, hsl(0 0% 0% / 0.05) 100%);

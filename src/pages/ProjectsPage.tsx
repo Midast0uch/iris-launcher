@@ -1,4 +1,4 @@
-import { HardDrive, Plus, FolderOpen, Shield, Rocket, CheckCircle, Wifi, WifiOff } from "lucide-react";
+import { HardDrive, FolderOpen, Shield, Rocket, CheckCircle, Wifi, WifiOff } from "lucide-react";
 import { SectionHeader, StatusBadge } from "@/components/dashboard/DashboardPrimitives";
 import { LiquidIcon } from "@/components/dashboard/LiquidIcon";
 import { Button } from "@/components/ui/button";
@@ -6,11 +6,12 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { PageTransition } from "@/components/dashboard/PageTransition";
 import { motion } from "framer-motion";
-import { useProjects, useBackendOnline } from "@/hooks/use-iris-backend";
+import { useProjects } from "@/hooks/use-iris-backend";
+import { useBackendStatus } from "@/hooks/use-backend-status";
 import { irisApi, IRISProject } from "@/lib/iris-api";
 
 const ProjectsPage = () => {
-  const { data: online } = useBackendOnline();
+  const { online, label: backendLabel } = useBackendStatus();
   const { data: projectsData } = useProjects();
   const queryClient = useQueryClient();
   const projects: IRISProject[] = projectsData?.projects ?? [];
@@ -61,7 +62,7 @@ const ProjectsPage = () => {
           description="Manage IRIS source projects — each with independent mode and path"
           action={
             <div className="flex items-center gap-3">
-              {online === false ? (
+              {!online ? (
                 <span className="flex items-center gap-1 text-[10px] font-mono text-warning">
                   <WifiOff className="h-3 w-3" />IRIS offline
                 </span>
@@ -70,10 +71,6 @@ const ProjectsPage = () => {
                   <Wifi className="h-3 w-3" />Live
                 </span>
               )}
-              <Button variant="outline" size="sm" className="font-mono text-xs" disabled>
-                <Plus className="h-3.5 w-3.5 mr-1.5" />
-                Add Project
-              </Button>
             </div>
           }
         />
@@ -121,10 +118,12 @@ const ProjectsPage = () => {
                           <Shield className="h-2.5 w-2.5" />
                           {project.mode.toUpperCase()}
                         </span>
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-mono glass-subtle text-muted-foreground">
-                          <FolderOpen className="h-2.5 w-2.5" />
-                          {project.driveType.toUpperCase()}
-                        </span>
+                        {project.driveType && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-mono glass-subtle text-muted-foreground">
+                            <FolderOpen className="h-2.5 w-2.5" />
+                            {project.driveType.toUpperCase()}
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -136,7 +135,7 @@ const ProjectsPage = () => {
           {projects.length === 0 && (
             <div className="glass-card rounded-2xl p-8 text-center">
               <p className="text-sm text-muted-foreground">
-                {online === false ? "IRIS backend is offline — start it to see projects" : "No projects found"}
+                {!online ? `${backendLabel} — projects load when it is online` : "No projects found"}
               </p>
             </div>
           )}
@@ -174,7 +173,7 @@ const ProjectsPage = () => {
                 onClick={handleActivate}
                 className="font-mono bg-primary text-primary-foreground hover:bg-primary/90 px-6"
                 size="lg"
-                disabled={online === false || busy}
+                disabled={!online || busy}
               >
                 <Rocket className="h-4 w-4 mr-2" />
                 {busy ? "Activating…" : "Activate"}

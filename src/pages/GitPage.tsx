@@ -1,19 +1,22 @@
-import { FolderGit2, GitCommit, RotateCcw, AlertTriangle, Wifi, WifiOff, GitBranch, Container } from "lucide-react";
+import { GitCommit, AlertTriangle, Clock, Wifi, WifiOff, GitBranch, Container } from "lucide-react";
 import { SectionHeader, StatusBadge, MetricCard } from "@/components/dashboard/DashboardPrimitives";
 import { LiquidIcon } from "@/components/dashboard/LiquidIcon";
 import { Button } from "@/components/ui/button";
 import { PageTransition } from "@/components/dashboard/PageTransition";
 import { motion } from "framer-motion";
 import { useState, useEffect } from "react";
-import { useGitStatus, useGitLog, useCommitAll, useRollback, useBackendOnline, useWorktreeStatus } from "@/hooks/use-iris-backend";
+import { useGitStatus, useGitLog, useCommitAll, useWorktreeStatus } from "@/hooks/use-iris-backend";
+import { useBackendStatus } from "@/hooks/use-backend-status";
+import { useApp } from "@/contexts/AppContext";
 import { irisApi } from "@/lib/iris-api";
+import { timeAgo } from "@/lib/utils";
 
 const GitPage = () => {
-  const { data: online } = useBackendOnline();
+  const { online } = useBackendStatus();
+  const { mode } = useApp();
   const { data: statusData, isLoading: statusLoading, error: statusError } = useGitStatus();
   const { data: logData, isLoading: logLoading } = useGitLog(10);
   const commitAll = useCommitAll();
-  const rollback = useRollback();
   const [commitMessage, setCommitMessage] = useState("");
   const [source, setSource] = useState<{ path: string; repo: string | null; is_backend_repo: boolean } | null>(null);
   useEffect(() => {
@@ -23,10 +26,10 @@ const GitPage = () => {
   const gitStatus = statusData?.error || !statusData ? null : {
     clean: !!statusData.clean,
     branch: statusData.branch ?? null,
-    lastCommit: statusData.lastCommit ?? null,
-    lastCommitMessage: statusData.lastCommitMessage ?? null,
-    lastGoodCommit: statusData.lastGoodCommit ?? null,
-    uncommittedFiles: Array.isArray(statusData.uncommittedFiles) ? statusData.uncommittedFiles : [],
+    lastCommit: statusData.lastCommit || "—",
+    lastCommitMessage: statusData.lastCommitMessage || "",
+    lastCommitTime: statusData.lastCommitTime ?? "",
+    files: Array.isArray(statusData.files) ? statusData.files : [],
   };
   const commits = logData?.commits ?? [];
   const { data: wtData, isLoading: wtLoading } = useWorktreeStatus();
@@ -41,10 +44,13 @@ const GitPage = () => {
     });
   };
 
-  const handleRollback = () => {
-    if (!gitStatus?.lastGoodCommit) return;
-    rollback.mutate(gitStatus.lastGoodCommit);
-  };
+  if (mode !== "developer") {
+    return (
+      <PageTransition variant="slide-up">
+        <SectionHeader title="Git & Source Control" description="Available in Developer mode" />
+      </PageTransition>
+    );
+  }
 
   return (
     <PageTransition variant="slide-up">
@@ -54,7 +60,7 @@ const GitPage = () => {
             description="Developer Mode — every agent write is a recoverable git commit"
             action={
               <div className="flex gap-2 items-center">
-                {online === false && (
+                {!online && (
                   <span className="flex items-center gap-1 text-[10px] font-mono text-warning">
                     <WifiOff className="h-3 w-3" />IRIS offline
                   </span>
@@ -68,21 +74,11 @@ const GitPage = () => {
                   variant="outline"
                   size="sm"
                   className="font-mono text-xs border-primary/30 text-primary hover:bg-primary/10"
-                  disabled={!gitStatus || commitAll.isPending}
+                  disabled={!gitStatus || gitStatus.files.length === 0 || commitAll.isPending}
                   onClick={handleCommitAll}
                 >
                   <GitCommit className="h-3.5 w-3.5 mr-1.5" />
                   {commitAll.isPending ? "Committing..." : "Commit All"}
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="font-mono text-xs border-warning/30 text-warning hover:bg-warning/10"
-                  disabled={!gitStatus?.lastGoodCommit || rollback.isPending}
-                  onClick={handleRollback}
-                >
-                  <RotateCcw className="h-3.5 w-3.5 mr-1.5" />
-                  {rollback.isPending ? "Rolling back..." : "Rollback to Good"}
                 </Button>
               </div>
             }
@@ -165,22 +161,22 @@ const GitPage = () => {
                   subtitle={gitStatus.lastCommitMessage}
                 />
                 <MetricCard
-                  label="Last Good"
-                  value={gitStatus.lastGoodCommit}
-                  icon={<FolderGit2 className="h-4 w-4" />}
+                  label="Committed"
+                  value={timeAgo(gitStatus.lastCommitTime) || "—"}
+                  icon={<Clock className="h-4 w-4" />}
                   accent="success"
-                  subtitle="Verified build"
+                  subtitle="Time of last commit"
                 />
                 <MetricCard
                   label="Uncommitted"
-                  value={gitStatus.uncommittedFiles.length}
+                  value={gitStatus.files.length}
                   icon={<AlertTriangle className="h-4 w-4" />}
-                  accent={gitStatus.uncommittedFiles.length > 0 ? "warning" : "success"}
+                  accent={gitStatus.files.length > 0 ? "warning" : "success"}
                   subtitle="Modified files"
                 />
               </div>
 
-              {gitStatus.uncommittedFiles.length > 0 && (
+              {gitStatus.files.length > 0 && (
                 <div className="glass-card rounded-2xl p-6 border-warning/15 space-y-4">
                   <h3 className="text-sm font-semibold text-foreground flex items-center gap-3">
                     <LiquidIcon color="warning" size="sm">
@@ -189,10 +185,10 @@ const GitPage = () => {
                     Uncommitted Files
                   </h3>
                   <div className="space-y-1">
-                    {gitStatus.uncommittedFiles.map((file) => (
-                      <div key={file} className="flex items-center gap-2 py-1.5 px-3 glass-subtle rounded-xl">
-                        <span className="text-[10px] font-mono text-warning">M</span>
-                        <span className="text-xs font-mono text-foreground">{file}</span>
+                    {gitStatus.files.map((file) => (
+                      <div key={file.path} className="flex items-center gap-2 py-1.5 px-3 glass-subtle rounded-xl">
+                        <span className="text-[10px] font-mono text-warning w-3">{file.status}</span>
+                        <span className="text-xs font-mono text-foreground">{file.path}</span>
                       </div>
                     ))}
                   </div>
@@ -241,12 +237,9 @@ const GitPage = () => {
                   >
                     <span className="font-mono text-xs text-primary w-16">{commit.hash}</span>
                     <span className="text-xs font-mono text-foreground flex-1">{commit.message}</span>
-                    <span className="text-[10px] font-mono text-muted-foreground">{commit.time}</span>
-                    {commit.auto && (
-                      <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-md glass-subtle text-muted-foreground">
-                        AUTO
-                      </span>
-                    )}
+                    <span className="text-[10px] font-mono text-muted-foreground" title={commit.date}>
+                      {timeAgo(commit.time) || commit.date}
+                    </span>
                   </motion.div>
                 ))}
                 {commits.length === 0 && (

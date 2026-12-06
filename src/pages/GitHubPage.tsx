@@ -1,9 +1,10 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import { toast } from "sonner";
 import { useApp } from "@/contexts/AppContext";
 import { irisApi } from "@/lib/iris-api";
 import {
   Github, Link, Unlink, GitBranch, Lock, Globe, CheckCircle,
-  ExternalLink, KeyRound, Copy, Trash2, Plus, ShieldCheck,
+  ExternalLink, KeyRound, Copy, Trash2,
 } from "lucide-react";
 import { SectionHeader, StatusBadge } from "@/components/dashboard/DashboardPrimitives";
 import { LiquidIcon } from "@/components/dashboard/LiquidIcon";
@@ -12,20 +13,18 @@ import { Input } from "@/components/ui/input";
 import { PageTransition } from "@/components/dashboard/PageTransition";
 import { AgentOrb } from "@/components/dashboard/AgentOrb";
 import { motion } from "framer-motion";
+import { timeAgo } from "@/lib/utils";
 import {
   useGitHubStatus,
   useGitHubRepos,
   useGitHubConnect,
   useGitHubDisconnect,
-  useGenerateSSHKey,
   useListSSHKeys,
   useDeleteSSHKey,
 } from "@/hooks/use-iris-backend";
 
-type SSHStep = "list" | "generating" | "display";
-
 const GitHubPage = () => {
-  const { setGitHubConnected } = useApp();
+  const { setGitHubConnected, mode } = useApp();
   const [selectedRepo, setSelectedRepo] = useState<string | null>(null);
   const [sourcePath, setSourcePath] = useState<string | null>(null);
   const [cloneState, setCloneState] = useState<string>("idle");
@@ -34,22 +33,18 @@ const GitHubPage = () => {
   const [clonePath, setClonePath] = useState(() => localStorage.getItem("iris-source-folder") || "");
   const [tokenInput, setTokenInput] = useState("");
 
-  const [sshStep, setSSHStep] = useState<SSHStep>("list");
-  const [newKeyName, setNewKeyName] = useState("");
-  const [newKeyType, setNewKeyType] = useState<"ed25519" | "rsa">("ed25519");
-  const [generatedPubKey, setGeneratedPubKey] = useState("");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const { data: statusData } = useGitHubStatus();
   const { data: reposData, refetch: refetchRepos } = useGitHubRepos();
   const connect = useGitHubConnect();
   const disconnect = useGitHubDisconnect();
-  const generateKey = useGenerateSSHKey();
   const { data: sshData } = useListSSHKeys();
   const deleteKey = useDeleteSSHKey();
 
   const isConnected = statusData?.connected ?? false;
   const user = statusData?.user;
+  const limitedToken = isConnected && !user?.login;
   const repos = reposData?.repos ?? [];
   const sshKeys = sshData?.keys ?? [];
 
@@ -69,11 +64,11 @@ const GitHubPage = () => {
           setTokenInput("");
           refetchRepos();
         } else {
-          alert(`GitHub connect failed: ${data.error}`);
+          toast.error(`GitHub connect failed: ${data.error ?? "unknown error"}`);
         }
       },
       onError: (err) => {
-        alert(`GitHub connect failed: ${err.message}`);
+        toast.error(`GitHub connect failed: ${err.message}`);
       },
     });
   };
@@ -97,10 +92,10 @@ const GitHubPage = () => {
       setSourcePath(info.is_backend_repo ? null : info.path);
     }).catch(() => {});
   };
-  useEffect(() => { loadSource(); }, []);
+  useEffect(() => { if (mode === "developer") loadSource(); }, [mode]);
 
   // Shared polling for clone and worktree jobs, with a real cancel action.
-  const jobRef = { current: "" };
+  const jobRef = useRef("");
   const pollJob = (jobId: string) => {
     jobRef.current = jobId;
     const poll = window.setInterval(async () => {
@@ -128,7 +123,7 @@ const GitHubPage = () => {
     setCloneState("starting");
     setCloneDetail("Checking access…");
     try {
-      const result = await irisApi.selectGitHubRepo(repoName, clonePath.trim() || undefined);
+      const result = await irisApi.selectGitHubRepo(repoName);
       if (!result.ok) { setSourceError(result.error || "Could not select that repo."); setCloneState("idle"); return; }
       setSourcePath(result.path);
       if (result.state === "done") { setCloneState("done"); setCloneDetail("Ready"); loadSource(); return; }
@@ -139,38 +134,25 @@ const GitHubPage = () => {
     }
   };
 
-  const handleGenerate = () => {
-    if (!newKeyName.trim()) return;
-    setSSHStep("generating");
-    generateKey.mutate(
-      { name: newKeyName.trim(), type: newKeyType },
-      {
-        onSuccess: (data) => {
-          if (data.public_key) {
-            setGeneratedPubKey(data.public_key);
-          }
-          setSSHStep("display");
-        },
-        onError: () => setSSHStep("list"),
-      }
-    );
-  };
-
-  const handleDelete = (name: string) => {
-    deleteKey.mutate(name);
+  const handleDelete = (id: number) => {
+    deleteKey.mutate(id, {
+      onError: (e) => toast.error(`Could not delete the key: ${(e as Error).message}`),
+    });
   };
 
   const handleCopy = (text: string, id: string) => {
-    navigator.clipboard.writeText(text);
+    navigator.clipboard.writeText(text).catch(() => toast.error("Could not copy to the clipboard"));
     setCopiedKey(id);
     setTimeout(() => setCopiedKey(null), 2000);
   };
 
-  const handleDoneWithKey = () => {
-    setSSHStep("list");
-    setNewKeyName("");
-    setGeneratedPubKey("");
-  };
+  if (mode !== "developer") {
+    return (
+      <PageTransition variant="slide-left">
+        <SectionHeader title="GitHub Connection" description="Available in Developer mode" />
+      </PageTransition>
+    );
+  }
 
   return (
     <PageTransition variant="slide-left">
@@ -202,6 +184,7 @@ const GitHubPage = () => {
           {isConnected && user?.login && (
             <StatusBadge status="online" label={`@${user.login.toUpperCase()}`} />
           )}
+          {limitedToken && <StatusBadge status="warning" label="CONNECTED (LIMITED TOKEN)" />}
           {sshKeys.length > 0 && (
             <StatusBadge status="online" label={`${sshKeys.length} SSH KEY${sshKeys.length > 1 ? "S" : ""}`} />
           )}
@@ -249,14 +232,10 @@ const GitHubPage = () => {
           </motion.div>
         )}
 
-        {/* Connected — select repo */}
-        {isConnected && (
-          <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-            className="space-y-6"
-          >
+        {/* Agent source — needs no GitHub token, so it is NOT behind the
+            connection gate (it used to be, which made "No GitHub token
+            needed" unreachable without one). */}
+        <div className="mb-6">
             {/* Active source — shown everywhere so the user knows what the agent edits. */}
             <div className="glass-card rounded-2xl p-6">
               <h3 className="text-sm font-semibold text-foreground mb-4 flex items-center gap-3">
@@ -283,6 +262,31 @@ const GitHubPage = () => {
               ) : (
                 <div className="space-y-3">
                   <p className="text-xs text-muted-foreground">Give the agent its own copy of the IRIS source. No GitHub token needed.</p>
+              <div>
+                <label htmlFor="clone-path" className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider block mb-1.5">
+                  Folder for the isolated source (leave empty for the default)
+                </label>
+                <Input
+                  id="clone-path"
+                  value={clonePath}
+                  onChange={(e) => setClonePath(e.target.value)}
+                  placeholder="Documents\IRIS\repos\<repo name>"
+                  className="font-mono text-xs glass-subtle border-0 text-foreground"
+                />
+                <p className="text-[10px] text-muted-foreground mt-1">
+                  Used only by "Create isolated source". Choosing a repository below does not use this folder.
+                </p>
+                <Button variant="outline" size="sm" className="font-mono text-[10px] mt-2" onClick={async () => {
+                  try {
+                    const { open } = await import("@tauri-apps/plugin-dialog");
+                    const dir = await open({ directory: true, multiple: false, title: "Choose a folder for the agent source" });
+                    if (typeof dir === "string") setClonePath(dir);
+                  } catch (e) { toast.error("The folder picker is only available in the IRIS desktop app."); console.warn("folder picker unavailable", e); }
+                }}>
+                  Browse…
+                </Button>
+              </div>
+
                   <Button className="font-mono bg-primary text-primary-foreground hover:bg-primary/90" size="sm" disabled={cloneState !== "idle" && cloneState !== "done"} onClick={async () => {
                     setSourceError("");
                     setCloneState("creating");
@@ -312,33 +316,18 @@ const GitHubPage = () => {
                   </div>
                 </div>
               )}
-              <div className="mt-4">
-                <label htmlFor="clone-path" className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider block mb-1.5">
-                  Local folder (leave empty for the default)
-                </label>
-                <Input
-                  id="clone-path"
-                  value={clonePath}
-                  onChange={(e) => setClonePath(e.target.value)}
-                  placeholder="Documents\IRIS\repos\<repo name>"
-                  className="font-mono text-xs glass-subtle border-0 text-foreground"
-                />
-                <p className="text-[10px] text-muted-foreground mt-1">
-                  Use an empty folder or an existing checkout. IRIS will not overwrite your files.
-                </p>
-                <Button variant="outline" size="sm" className="font-mono text-[10px] mt-2" onClick={async () => {
-                  try {
-                    const { open } = await import("@tauri-apps/plugin-dialog");
-                    const dir = await open({ directory: true, multiple: false, title: "Choose a folder for the agent source" });
-                    if (typeof dir === "string") setClonePath(dir);
-                  } catch (e) { console.warn("folder picker unavailable", e); }
-                }}>
-                  Browse…
-                </Button>
-              </div>
               {sourceError && <p className="mt-3 text-xs font-mono text-destructive">{sourceError}</p>}
             </div>
+        </div>
 
+        {/* Connected — select repo */}
+        {isConnected && (
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+            className="space-y-6"
+          >
             {/* Repo selection */}
             <div className="glass-card rounded-2xl p-6">
               <h3 className="text-sm font-semibold text-foreground mb-5 flex items-center gap-3">
@@ -381,14 +370,15 @@ const GitHubPage = () => {
                         <div>
                           <div className="flex items-center gap-2">
                             <p className="text-sm font-mono font-medium text-foreground">{repo.name}</p>
-                            {repo.visibility === "private" ? (
-                              <Lock className="h-3 w-3 text-muted-foreground" />
-                            ) : (
+                            {repo.visibility === "public" ? (
                               <Globe className="h-3 w-3 text-muted-foreground" />
+                            ) : (
+                              <Lock className="h-3 w-3 text-muted-foreground" />
                             )}
+                            <span className="text-[9px] font-mono text-muted-foreground">{repo.visibility}</span>
                           </div>
                           <p className="text-[10px] font-mono text-muted-foreground">
-                            {repo.default_branch} updated {repo.updated_at}
+                            {repo.default_branch} · updated {repo.updated_at ? timeAgo(repo.updated_at) : "unknown"}
                           </p>
                         </div>
                       </div>
@@ -405,14 +395,12 @@ const GitHubPage = () => {
                 <LiquidIcon color="primary" size="sm">
                   <GitBranch className="h-4 w-4" />
                 </LiquidIcon>
-                What's Enabled
+                What the Developer Pages Do
               </h3>
               <div className="space-y-3">
                 {[
                   { label: "Git & Source Control", desc: "View commit history, branch status, and uncommitted changes" },
                   { label: "Diff Review", desc: "Review and approve/reject agent-proposed code changes before commit" },
-                  { label: "Auto-commit", desc: "Agent writes are automatically committed with descriptive messages" },
-                  { label: "Rollback", desc: "Revert to any previous verified-good commit instantly" },
                 ].map((feature, i) => (
                   <motion.div
                     key={feature.label}
@@ -440,39 +428,25 @@ const GitHubPage = () => {
                   </LiquidIcon>
                   SSH Keys
                 </h3>
-                {sshStep === "list" && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      setSSHStep("display");
-                      setGeneratedPubKey("");
-                    }}
-                    className="h-7 text-xs font-mono border-accent/30 text-accent hover:bg-accent/10"
-                  >
-                    <Plus className="h-3 w-3 mr-1" />
-                    Generate Key
-                  </Button>
-                )}
               </div>
 
-              {sshStep === "list" && (
+              {(
                 <>
                   {sshKeys.length === 0 ? (
                     <div className="text-center py-8">
                       <LiquidIcon color="neutral" size="lg" bounce={false} className="mx-auto mb-3 opacity-40">
                         <KeyRound className="h-6 w-6" />
                       </LiquidIcon>
-                      <p className="text-sm text-muted-foreground">No SSH keys configured</p>
+                      <p className="text-sm text-muted-foreground">No SSH keys on this GitHub account</p>
                       <p className="text-[10px] text-muted-foreground mt-1 tracking-wide">
-                        Generate a key for secure Git operations over SSH
+                        Add keys on GitHub under Settings, SSH keys
                       </p>
                     </div>
                   ) : (
                     <div className="space-y-2">
                       {sshKeys.map((key) => (
                         <motion.div
-                          key={key.name}
+                          key={key.id}
                           initial={{ opacity: 0, scale: 0.96 }}
                           animate={{ opacity: 1, scale: 1 }}
                           transition={{ type: "spring", stiffness: 300, damping: 25 }}
@@ -484,12 +458,12 @@ const GitHubPage = () => {
                             </LiquidIcon>
                             <div>
                               <div className="flex items-center gap-2">
-                                <p className="text-sm font-mono font-medium text-foreground">{key.name}</p>
+                                <p className="text-sm font-mono font-medium text-foreground">{key.title}</p>
                                 <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-md glass-subtle text-muted-foreground">
-                                  {key.type.toUpperCase()}
+                                  {(key.key ?? "").split(" ")[0].replace(/^ssh-/, "").toUpperCase() || "KEY"}
                                 </span>
                               </div>
-                              <p className="text-[10px] font-mono text-muted-foreground">{key.fingerprint}</p>
+                              <p className="text-[10px] font-mono text-muted-foreground truncate max-w-xs">{key.key}</p>
                             </div>
                           </div>
                           <div className="flex items-center gap-1">
@@ -497,9 +471,9 @@ const GitHubPage = () => {
                               variant="ghost"
                               size="sm"
                               className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground opacity-0 group-hover:opacity-100 transition-opacity"
-                              onClick={() => handleCopy(key.public_key, key.name)}
+                              onClick={() => handleCopy(key.key, String(key.id))}
                             >
-                              {copiedKey === key.name ? (
+                              {copiedKey === String(key.id) ? (
                                 <CheckCircle className="h-3.5 w-3.5 text-success" />
                               ) : (
                                 <Copy className="h-3.5 w-3.5" />
@@ -509,7 +483,7 @@ const GitHubPage = () => {
                               variant="ghost"
                               size="sm"
                               className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive opacity-0 group-hover:opacity-100 transition-opacity"
-                              onClick={() => handleDelete(key.name)}
+                              onClick={() => handleDelete(key.id)}
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </Button>
@@ -521,115 +495,6 @@ const GitHubPage = () => {
                 </>
               )}
 
-              {sshStep === "generating" && (
-                <div className="flex flex-col items-center justify-center py-8 space-y-6">
-                  <AgentOrb active size="md" />
-                  <div className="text-center space-y-1">
-                    <p className="text-sm font-semibold text-foreground">
-                      Generating {newKeyType.toUpperCase()} Key
-                    </p>
-                    <p className="text-[10px] font-mono text-muted-foreground">
-                      Running ssh-keygen on the backend...
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              {sshStep === "display" && !generatedPubKey && (
-                <div className="space-y-4">
-                  <div>
-                    <label className="text-xs text-muted-foreground mb-1.5 block tracking-wide">Key Name</label>
-                    <Input
-                      value={newKeyName}
-                      onChange={(e) => setNewKeyName(e.target.value)}
-                      placeholder="e.g. iris-laptop"
-                      className="font-mono glass-subtle border-0 text-foreground placeholder:text-muted-foreground"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-xs text-muted-foreground mb-2 block tracking-wide">Key Type</label>
-                    <div className="flex gap-2">
-                      {(["ed25519", "rsa"] as const).map((type) => (
-                        <motion.button
-                          key={type}
-                          onClick={() => setNewKeyType(type)}
-                          whileHover={{ scale: 1.02 }}
-                          whileTap={{ scale: 0.98 }}
-                          className={`flex-1 py-2.5 rounded-xl text-xs font-mono transition-all ${
-                            newKeyType === type
-                              ? "liquid-icon liquid-icon-accent text-accent"
-                              : "glass-subtle text-muted-foreground hover:text-foreground"
-                          }`}
-                        >
-                          {type.toUpperCase()}
-                        </motion.button>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="flex gap-2 pt-2">
-                    <Button variant="outline" className="flex-1 font-mono text-xs" onClick={handleDoneWithKey}>
-                      Cancel
-                    </Button>
-                    <Button
-                      className="flex-1 font-mono text-xs bg-accent text-accent-foreground hover:bg-accent/90"
-                      onClick={handleGenerate}
-                      disabled={!newKeyName.trim() || generateKey.isPending}
-                    >
-                      <ShieldCheck className="h-3.5 w-3.5 mr-1.5" />
-                      Generate
-                    </Button>
-                  </div>
-                </div>
-              )}
-
-              {sshStep === "display" && generatedPubKey && (
-                <motion.div
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ type: "spring", stiffness: 300, damping: 25 }}
-                  className="space-y-4"
-                >
-                  <div className="flex items-center gap-3">
-                    <LiquidIcon color="success" size="sm" bounce>
-                      <CheckCircle className="h-4 w-4" />
-                    </LiquidIcon>
-                    <p className="text-sm font-semibold text-foreground">Key Generated Successfully</p>
-                  </div>
-                  <div>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <label className="text-xs text-muted-foreground tracking-wide">Public Key</label>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-6 text-[10px] font-mono text-muted-foreground hover:text-foreground"
-                        onClick={() => handleCopy(generatedPubKey, "new")}
-                      >
-                        {copiedKey === "new" ? (
-                          <>
-                            <CheckCircle className="h-3 w-3 mr-1 text-success" />
-                            Copied
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="h-3 w-3 mr-1" />
-                            Copy
-                          </>
-                        )}
-                      </Button>
-                    </div>
-                    <div className="glass-subtle rounded-xl p-3 font-mono text-[10px] text-primary break-all leading-relaxed">
-                      {generatedPubKey}
-                    </div>
-                  </div>
-                  <p className="text-[10px] text-muted-foreground tracking-wide">
-                    Add this public key to your GitHub account under{" "}
-                    <span className="font-mono text-foreground">Settings SSH Keys</span>.
-                  </p>
-                  <Button className="w-full font-mono text-xs" onClick={handleDoneWithKey}>
-                    Done
-                  </Button>
-                </motion.div>
-              )}
             </div>
 
             <div className="glass-card rounded-2xl p-6">

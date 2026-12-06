@@ -5,7 +5,6 @@ import {
   LayoutDashboard,
   Network,
   HardDrive,
-  Wrench,
   Settings,
   Github,
 } from "lucide-react";
@@ -26,7 +25,7 @@ import {
   SidebarFooter,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { useBackendOnline } from "@/hooks/use-iris-backend";
+import { useBackendStatus } from "@/hooks/use-backend-status";
 
 const mainItems = [
   { title: "Overview", url: "/", icon: LayoutDashboard },
@@ -46,7 +45,8 @@ export function AppSidebar() {
   const collapsed = state === "collapsed";
   const { mode } = useApp();
   const navigate = useNavigate();
-  const { data: isOnline } = useBackendOnline();
+  const { online: isOnline, label: statusLabel, state: backendState } = useBackendStatus();
+  const dotClass = isOnline ? "bg-success" : backendState === "offline" ? "bg-destructive" : "bg-warning";
 
   return (
     <Sidebar collapsible="icon" className="border-r border-border">
@@ -147,18 +147,18 @@ export function AppSidebar() {
             </button>
             <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
               <motion.div
-                className={`h-2 w-2 rounded-full ${isOnline ? "bg-success" : "bg-destructive"}`}
+                className={`h-2 w-2 rounded-full ${dotClass}`}
                 animate={{ opacity: [1, 0.4, 1] }}
                 transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
               />
-              <span>{isOnline ? "System Healthy" : "Backend Offline"}</span>
+              <span>{statusLabel}</span>
             </div>
           </div>
         )}
         {collapsed && (
           <div className="flex justify-center">
             <motion.div
-              className={`h-2 w-2 rounded-full ${isOnline ? "bg-success" : "bg-destructive"}`}
+              className={`h-2 w-2 rounded-full ${dotClass}`}
               animate={{ opacity: [1, 0.4, 1] }}
               transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
             />

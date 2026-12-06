@@ -7,16 +7,27 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
+      // Not installed here; the widget root already has it (no new install).
+      "@tauri-apps/plugin-dialog": path.resolve(__dirname, "../node_modules/@tauri-apps/plugin-dialog"),
     },
   },
-  // Relative base. A packaged build serves this app from
-  // tauri://localhost/launcher/index.html, so absolute asset paths would look
-  // for /assets/* at the bundle root and 404. Relative paths resolve under
-  // /launcher/ in the bundle and still work from the dev server at :8080.
-  base: "./",
+  // Served under /launcher/ everywhere.
+  //
+  // A packaged build serves this app from tauri://localhost/launcher/, and in
+  // DEV the Next server proxies /launcher/* here (see next.config.mjs). Using
+  // the same base for both means the launcher window can load the SAME path in
+  // both profiles — which is what lets it be a WebviewUrl::App instead of a
+  // WebviewUrl::External. That distinction is the whole point: Tauri treats an
+  // External url as a REMOTE origin and gives it no IPC at all, so
+  // invoke("launch_widget") was being dropped before it ever reached Rust.
+  base: "/launcher/",
   server: {
     port: 8080,
     strictPort: true,
+    // The page is served to the launcher window through Next on :3000, so
+    // Vite's HMR client would otherwise try to open a socket to :3000 and
+    // fail. Point it back at Vite's own port.
+    hmr: { protocol: "ws", host: "localhost", clientPort: 8080 },
     // Phase 2: Scope file watchers to Launcher only. Exclude Widget/backend/models
     // to prevent Vite from watching 18GB+ of irrelevant files.
     watch: {
@@ -60,8 +71,8 @@ export default defineConfig({
   },
   build: {
     // Build INTO the widget's frontendDist, under launcher/, so the one Tauri
-    // app ships both windows from one bundle. main.rs loads this in release as
-    // WebviewUrl::App("launcher/index.html").
+    // app ships both windows from one bundle. main.rs loads this as
+    // WebviewUrl::App("launcher/index.html") in BOTH profiles.
     outDir: "../dist/launcher",
     emptyOutDir: true,
   },

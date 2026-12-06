@@ -1,53 +1,45 @@
-import { useState, useEffect } from "react";
-import { irisApi, LauncherStatus, GitStatus } from "@/lib/iris-api";
+import { useQuery } from "@tanstack/react-query";
+import { irisApi } from "@/lib/iris-api";
+import { useApp } from "@/contexts/AppContext";
+import { useBackendStatus } from "@/hooks/use-backend-status";
 
 interface IRISStatus {
-  launcher: LauncherStatus | null;
-  git: GitStatus | null;
+  launcher: Awaited<ReturnType<typeof irisApi.getLauncherStatus>> | null;
+  git: Awaited<ReturnType<typeof irisApi.getGitStatus>> | null;
   online: boolean;
   loading: boolean;
 }
 
-const POLL_INTERVAL = 30_000; // 30s — reduced from 10s; backend pushes system_status via WS
+const POLL_INTERVAL = 30_000; // 30s — backend pushes system_status via WS
 
 export function useIRISStatus(): IRISStatus {
-  const [online, setOnline] = useState(false);
-  const [launcher, setLauncher] = useState<LauncherStatus | null>(null);
-  const [git, setGit] = useState<GitStatus | null>(null);
-  const [loading, setLoading] = useState(true);
+  // Online gating comes from the backend supervisor (or /health in a browser).
+  const { mode } = useApp();
+  // git routes are developer-only (403 in Personal mode): do not poll them there.
+  const devMode = mode === "developer";
+  const { online: isOnline, loading: onlineLoading } = useBackendStatus();
 
-  useEffect(() => {
-    let cancelled = false;
+  // Use React Query for launcher status
+  const { data: launcher, isLoading: launcherLoading } = useQuery({
+    queryKey: ["iris", "launcher", "status"],
+    queryFn: () => irisApi.getLauncherStatus(),
+    refetchInterval: POLL_INTERVAL,
+    staleTime: 10_000,
+    retry: false,
+    enabled: isOnline,
+  });
 
-    async function fetchAll() {
-      const isOnline = await irisApi.isOnline();
-      if (cancelled) return;
-      setOnline(isOnline);
+  // Use React Query for git status
+  const { data: git, isLoading: gitLoading } = useQuery({
+    queryKey: ["iris", "git", "status"],
+    queryFn: () => irisApi.getGitStatus(),
+    refetchInterval: POLL_INTERVAL,
+    staleTime: 10_000,
+    retry: false,
+    enabled: isOnline && devMode,
+  });
 
-      if (!isOnline) {
-        setLoading(false);
-        return;
-      }
+  const loading = onlineLoading || (isOnline && (launcherLoading || (devMode && gitLoading)));
 
-      const [launcherResult, gitResult] = await Promise.allSettled([
-        irisApi.getLauncherStatus(),
-        irisApi.getGitStatus(),
-      ]);
-
-      if (cancelled) return;
-
-      if (launcherResult.status === "fulfilled") setLauncher(launcherResult.value);
-      if (gitResult.status === "fulfilled") setGit(gitResult.value);
-      setLoading(false);
-    }
-
-    fetchAll();
-    const id = setInterval(fetchAll, POLL_INTERVAL);
-    return () => {
-      cancelled = true;
-      clearInterval(id);
-    };
-  }, []);
-
-  return { launcher, git, online, loading };
+  return { launcher: launcher ?? null, git: git ?? null, online: isOnline, loading };
 }

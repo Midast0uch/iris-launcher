@@ -6,31 +6,78 @@ interface StatusBadgeProps {
   label: string;
 }
 
-export function StatusBadge({ status, label }: StatusBadgeProps) {
-  const colors = {
-    online: "bg-success/10 text-success border-success/15",
-    offline: "bg-destructive/10 text-destructive border-destructive/15",
-    warning: "bg-warning/10 text-warning border-warning/15",
-    dormant: "glass-subtle text-muted-foreground border-transparent",
-  };
+/**
+ * One status token per state, as a CSS VARIABLE NAME.
+ *
+ * Everything the badge draws — dot, glow, rim, text — is derived from this one
+ * variable, so a badge cannot end up with a green dot and a grey label, and it
+ * follows whatever theme is active instead of carrying its own colours.
+ *
+ * It used to hardcode the glow as light-theme HSLs (`152 55% 35%` for online —
+ * a DARK green), which disappeared against a dark ground.
+ */
+const STATUS_TONE: Record<StatusBadgeProps["status"], string> = {
+  online: "--success",
+  offline: "--destructive",
+  warning: "--warning",
+  dormant: "--muted-foreground",
+};
 
-  const dotColors = {
-    online: "bg-success",
-    offline: "bg-destructive",
-    warning: "bg-warning animate-pulse-glow",
-    dormant: "bg-muted-foreground",
-  };
+export function StatusBadge({ status, label }: StatusBadgeProps) {
+  const tone = STATUS_TONE[status];
+  const pulseAnimation = status === "warning" || status === "online";
 
   return (
-    <motion.span
-      initial={{ opacity: 0, scale: 0.9 }}
-      animate={{ opacity: 1, scale: 1 }}
-      transition={{ type: "spring", stiffness: 500, damping: 25 }}
-      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[10px] font-medium tracking-wider border backdrop-blur-md ${colors[status]}`}
+    <div
+      className="inline-flex items-center gap-2 rounded-full px-2.5 py-1"
+      style={{
+        // Chip treatment lifted from the AmbientCrawlTier counter: a dark well
+        // with a coloured rim. It gives the badge an edge of its own so the
+        // state reads even at a glance, rather than three dots floating on the
+        // page background.
+        background: "hsl(var(--card))",
+        border: `1px solid hsl(var(${tone}) / 0.38)`,
+      }}
+      role="status"
     >
-      <span className={`h-1.5 w-1.5 rounded-full ${dotColors[status]}`} />
-      {label}
-    </motion.span>
+      <motion.div
+        initial={{ scale: 0 }}
+        animate={{ scale: 1 }}
+        transition={{ type: "spring", stiffness: 500, damping: 25 }}
+        className="relative flex h-2.5 w-2.5 items-center justify-center"
+      >
+        {/* Outer pulse ring */}
+        {pulseAnimation && (
+          <motion.div
+            className="absolute inset-0 rounded-full"
+            style={{ background: `hsl(var(${tone}))` }}
+            animate={{ scale: [1, 1.9, 1], opacity: [0.45, 0, 0.45] }}
+            transition={{
+              duration: status === "warning" ? 1.5 : 2.5,
+              repeat: Infinity,
+              ease: "easeInOut",
+            }}
+          />
+        )}
+        {/* Core light */}
+        <div
+          className="relative h-2.5 w-2.5 rounded-full"
+          style={{
+            background: `hsl(var(${tone}))`,
+            boxShadow: `0 0 8px hsl(var(${tone}) / 0.9), 0 0 18px hsl(var(${tone}) / 0.45), inset 0 0 3px hsl(0 0% 100% / 0.55)`,
+          }}
+        />
+      </motion.div>
+      {/* The LABEL carries the state too. A 10px dot was the only cue before,
+          which is not enough to answer "is it on?" at a glance — and it left
+          nothing at all for anyone who cannot separate the hues. */}
+      <span
+        className="text-[10px] font-mono font-semibold tracking-wider uppercase"
+        style={{ color: `hsl(var(${tone}))` }}
+      >
+        {label}
+      </span>
+    </div>
   );
 }
 

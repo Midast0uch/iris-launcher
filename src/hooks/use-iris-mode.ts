@@ -1,7 +1,7 @@
 /**
  * useIRISMode — sync the launcher AppContext mode to the IRISVOICE backend.
  *
- * Calls POST http://localhost:8090/api/mode whenever the user selects a mode
+ * Calls POST http://127.0.0.1:8090/api/mode whenever the user selects a mode
  * in ModeSelectPage (or any other place setMode() is called).
  *
  * Usage:

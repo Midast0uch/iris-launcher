@@ -1,29 +1,34 @@
 /**
  * IRISVOICE backend API client
- * Base URL from environment variable or default to localhost:8090
+ * Base URL from environment variable or default to 127.0.0.1:8090
  */
 
-const BASE = import.meta.env.VITE_IRIS_BACKEND_URL || "http://localhost:8090";
+const BASE = import.meta.env.VITE_IRIS_BACKEND_URL || "http://127.0.0.1:8090";
 
 export interface GitStatus {
   branch: string;
   clean: boolean;
+  modified: string[];
+  untracked: string[];
+  files: Array<{ status: string; path: string }>;
   lastCommit: string;
   lastCommitMessage: string;
-  lastGoodCommit: string;
-  uncommittedFiles: string[];
+  lastCommitTime: string;
   error?: string;
 }
 
 export interface GitCommit {
   hash: string;
   message: string;
+  author: string;
+  date: string;
   time: string;
-  auto: boolean;
 }
 
 export interface PendingWrite {
   id: string;
+  session_id?: string;
+  status?: string;
   path: string;
   diff: string;
   description: string;
@@ -34,11 +39,33 @@ export interface PendingWrite {
 export interface LauncherStatus {
   mode: string;
   sourceValid: boolean;
-  driveConnected: boolean;
   agentActive: boolean;
   pendingWrites: number;
   uptime: string;
-  version: string;
+  uptimeSeconds: number | null;
+}
+
+export interface GitHubRepo {
+  id: number;
+  name: string;
+  full_name: string;
+  description: string | null;
+  updated_at: string;
+  visibility: "public" | "private" | "internal";
+  default_branch: string;
+  html_url: string;
+}
+
+export interface SSHKey {
+  id: number;
+  title: string;
+  key: string;
+}
+
+export interface NetworkStatus {
+  _detected_state: "not_installed" | "stopped" | "not_connected" | "connected";
+  tailscale: { connected: boolean; ip: string | null; machine_name: string; tailnet_name: string };
+  urls: Record<string, string>;
 }
 
 export interface WorktreeStatus {
@@ -54,7 +81,7 @@ export interface IRISProject {
   name: string;
   path: string;
   mode: "personal" | "developer";
-  driveType: "local" | "usb" | "network";
+  driveType?: "local" | "usb" | "network";
   branch?: string;
   active?: boolean;
 }
@@ -83,14 +110,8 @@ export const irisApi = {
       body: JSON.stringify({ message }),
     }),
 
-  rollback: (target: string) =>
-    apiFetch<{ status: string }>("/api/git/rollback", {
-      method: "POST",
-      body: JSON.stringify({ target }),
-    }),
-
   getPendingWrites: () =>
-    apiFetch<{ pending: PendingWrite[] }>("/api/diff/pending"),
+    apiFetch<{ writes: PendingWrite[] }>("/api/diff/pending"),
 
   approveWrite: (id: string) =>
     apiFetch<{ status: string }>("/api/diff/approve", {
@@ -122,26 +143,25 @@ export const irisApi = {
       body: JSON.stringify({ mode }),
     }),
 
-  isOnline: async (): Promise<boolean> => {
+  // GET /health: 200 = ready, 503 = starting, network error = offline.
+  getHealthStatus: async (): Promise<"ready" | "starting" | "offline"> => {
     try {
-      const res = await fetch(`${BASE}/api/mode`, {
-        method: "GET",
-        signal: AbortSignal.timeout(2000),
-      });
-      return res.ok;
+      const res = await fetch(`${BASE}/health`, { signal: AbortSignal.timeout(2000) });
+      if (res.ok) return "ready";
+      return res.status === 503 ? "starting" : "offline";
     } catch {
-      return false;
+      return "offline";
     }
   },
 
   // GitHub PAT + API
   getGitHubStatus: () =>
-    apiFetch<{ connected: boolean; user: { login: string; avatar_url: string } }>(
+    apiFetch<{ connected: boolean; user: { login: string | null; avatar_url: string; limited?: boolean } }>(
       "/api/github/status"
     ),
 
   connectGitHub: (token: string) =>
-    apiFetch<{ status: string; login?: string; avatar_url?: string; error?: string }>(
+    apiFetch<{ status: string; login?: string | null; avatar_url?: string; limited?: boolean; error?: string }>(
       "/api/github/connect",
       {
         method: "POST",
@@ -153,14 +173,12 @@ export const irisApi = {
     apiFetch<{ status: string }>("/api/github/disconnect", { method: "POST" }),
 
   getGitHubRepos: () =>
-    apiFetch<{ repos: Array<{ name: string; full_name: string; visibility: string; default_branch: string; updated_at: string; html_url: string }> }>(
-      "/api/github/repos"
-    ),
+    apiFetch<{ repos: GitHubRepo[] }>("/api/github/repos"),
 
-  selectGitHubRepo: (full_name: string, path?: string) =>
+  selectGitHubRepo: (full_name: string) =>
     apiFetch<{ ok: boolean; state: string; job?: string; path: string; repo: string; error?: string }>(
       "/api/github/select-repo",
-      { method: "POST", body: JSON.stringify({ full_name, path }) },
+      { method: "POST", body: JSON.stringify({ full_name }) },
     ),
 
   getCloneStatus: (job: string) =>
@@ -191,32 +209,16 @@ export const irisApi = {
       { method: "POST" },
     ),
 
-  generateSSHKey: (name: string, type: string) =>
-    apiFetch<{ status: string; public_key?: string; fingerprint?: string; error?: string }>(
-      "/api/github/ssh-keys/generate",
-      {
-        method: "POST",
-        body: JSON.stringify({ name, type }),
-      }
-    ),
+  listSSHKeys: () => apiFetch<{ keys: SSHKey[] }>("/api/github/ssh-keys"),
 
-  listSSHKeys: () =>
-    apiFetch<{ keys: Array<{ name: string; type: string; fingerprint: string; public_key: string }> }>(
-      "/api/github/ssh-keys"
-    ),
-
-  deleteSSHKey: (name: string) =>
+  deleteSSHKey: (id: number) =>
     apiFetch<{ status: string }>("/api/github/ssh-keys/delete", {
       method: "POST",
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ id }),
     }),
 
   // Network / Tailscale
-  getNetworkStatus: () =>
-    apiFetch<{
-      tailscale: { connected: boolean; ip: string | null; machine_name: string; tailnet_name: string };
-      urls: { chat: string; launcher: string; api: string };
-    }>("/api/network/status"),
+  getNetworkStatus: () => apiFetch<NetworkStatus>("/api/network/status"),
 
   startTailscale: () =>
     apiFetch<{
