@@ -1,33 +1,36 @@
-import { Routes, Route, useLocation } from "react-router-dom";
+import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { AnimatePresence } from "framer-motion";
-import { useApp } from "@/contexts/AppContext";
 import OverviewPage from "@/pages/OverviewPage";
-import IdentityPage from "@/pages/IdentityPage";
-import ProjectsPage from "@/pages/ProjectsPage";
-import TailscalePage from "@/pages/TailscalePage";
-import GitPage from "@/pages/GitPage";
-import DiffReviewPage from "@/pages/DiffReviewPage";
-import GitHubPage from "@/pages/GitHubPage";
+import SourceSection from "@/pages/SourceSection";
+import IdentitySection from "@/pages/IdentitySection";
+import SettingsPage from "@/pages/SettingsPage";
 import NotFound from "@/pages/NotFound";
 
 export function AnimatedRoutes() {
   const location = useLocation();
-  const { mode } = useApp();
+  // Key on the top-level section only, so tab switches inside a section do
+  // not replay the whole page transition.
+  const section = location.pathname.split("/")[1] ?? "";
 
   return (
     <AnimatePresence mode="wait" initial={false}>
-      <Routes location={location} key={location.pathname}>
+      <Routes location={location} key={section}>
         <Route path="/" element={<OverviewPage />} />
-        <Route path="/identity" element={<IdentityPage />} />
-        <Route path="/projects" element={<ProjectsPage />} />
-        <Route path="/tailscale" element={<TailscalePage />} />
-        {mode === "developer" && (
-          <>
-            <Route path="/developer/github" element={<GitHubPage />} />
-            <Route path="/developer/git" element={<GitPage />} />
-            <Route path="/developer/diff" element={<DiffReviewPage />} />
-          </>
-        )}
+        <Route path="/source/*" element={<SourceSection />} />
+        <Route path="/identity/*" element={<IdentitySection />} />
+        <Route path="/settings" element={<SettingsPage />} />
+        {/* Old URLs */}
+        <Route path="/wallet" element={<Navigate to="/identity" replace />} />
+        <Route path="/wallet/devices" element={<Navigate to="/identity/devices" replace />} />
+        <Route path="/tailscale" element={<Navigate to="/identity/devices" replace />} />
+        <Route path="/projects" element={<Navigate to="/source" replace />} />
+        <Route path="/projects/git" element={<Navigate to="/source" replace />} />
+        <Route path="/projects/github" element={<Navigate to="/source/github" replace />} />
+        <Route path="/projects/diff" element={<Navigate to="/source/diff" replace />} />
+        <Route path="/developer/git" element={<Navigate to="/source" replace />} />
+        <Route path="/developer/github" element={<Navigate to="/source/github" replace />} />
+        <Route path="/developer/diff" element={<Navigate to="/source/diff" replace />} />
+        <Route path="/developer/*" element={<Navigate to="/source" replace />} />
         <Route path="*" element={<NotFound />} />
       </Routes>
     </AnimatePresence>

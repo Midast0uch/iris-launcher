@@ -30,7 +30,7 @@ const GitHubGate = ({ children }: GitHubGateProps) => {
             </p>
           </div>
           <Button
-            onClick={() => navigate("/developer/github")}
+            onClick={() => navigate("/source/github")}
             className="font-mono text-xs gap-2"
           >
             <Github className="h-4 w-4" />

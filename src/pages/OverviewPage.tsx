@@ -106,8 +106,8 @@ const OverviewPage = () => {
     <PageTransition variant="blur">
       <div className="space-y-8">
         <SectionHeader
-          title="System Overview"
-          description="IRIS backend status and diagnostics"
+          title="Home"
+          description="Status of this IRIS node"
           action={
             <div className="flex items-center gap-3">
               <AgentOrb active={agentActive} size="md" />

@@ -29,7 +29,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
     if (!this.state.error) return this.props.children;
     return (
       <div className="min-h-[50vh] flex flex-col items-center justify-center gap-4 text-center">
-        <p className="text-sm font-semibold text-foreground">Something went wrong in the launcher.</p>
+        <p className="text-sm font-semibold text-foreground">Something went wrong in IRIS Home.</p>
         <p className="text-xs font-mono text-destructive max-w-md break-words">{this.state.error.message}</p>
         <button
           onClick={() => window.location.reload()}
@@ -52,7 +52,7 @@ const DashboardLayout = () => (
           <div className="flex items-center">
             <SidebarTrigger className="text-muted-foreground hover:text-foreground transition-colors" />
             <span className="ml-3 text-[10px] uppercase tracking-[0.2em] text-muted-foreground font-medium">
-              IRIS Launcher
+              IRIS Home
             </span>
           </div>
           <ThemeToggle />

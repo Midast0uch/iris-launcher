@@ -1,13 +1,4 @@
-import {
-  Activity,
-  FolderGit2,
-  Fingerprint,
-  LayoutDashboard,
-  Network,
-  HardDrive,
-  Settings,
-  Github,
-} from "lucide-react";
+import { Fingerprint, FolderGit2, LayoutDashboard, Settings } from "lucide-react";
 import { NavLink } from "@/components/NavLink";
 import { useApp } from "@/contexts/AppContext";
 import { useNavigate } from "react-router-dom";
@@ -17,8 +8,7 @@ import {
   SidebarContent,
   SidebarGroup,
   SidebarGroupContent,
-  SidebarGroupLabel,
-  SidebarMenu,
+    SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarHeader,
@@ -27,17 +17,11 @@ import {
 } from "@/components/ui/sidebar";
 import { useBackendStatus } from "@/hooks/use-backend-status";
 
-const mainItems = [
-  { title: "Overview", url: "/", icon: LayoutDashboard },
+const items = [
+  { title: "Home", url: "/", icon: LayoutDashboard },
+  { title: "IRIS Source", url: "/source", icon: FolderGit2, devOnly: true },
   { title: "Identity", url: "/identity", icon: Fingerprint },
-  { title: "Projects", url: "/projects", icon: HardDrive },
-  { title: "Tailscale", url: "/tailscale", icon: Network },
-];
-
-const devItems = [
-  { title: "GitHub", url: "/developer/github", icon: Github },
-  { title: "Git & Source", url: "/developer/git", icon: FolderGit2 },
-  { title: "Diff Review", url: "/developer/diff", icon: Activity },
+  { title: "Settings", url: "/settings", icon: Settings },
 ];
 
 export function AppSidebar() {
@@ -62,7 +46,7 @@ export function AppSidebar() {
               <span className="font-mono text-sm font-bold text-primary">IR</span>
             </motion.div>
             <div>
-              <h2 className="text-sm font-semibold text-foreground tracking-tight">IRIS Launcher</h2>
+              <h2 className="text-sm font-semibold text-foreground tracking-tight">IRIS Home</h2>
               <p className="text-[10px] text-muted-foreground tracking-wide">
                 {mode === "developer" ? "Developer" : "Personal"}
               </p>
@@ -84,12 +68,9 @@ export function AppSidebar() {
 
       <SidebarContent>
         <SidebarGroup>
-          <SidebarGroupLabel className="text-[10px] font-medium uppercase tracking-[0.15em] text-muted-foreground px-3">
-            System
-          </SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
-              {mainItems.map((item) => (
+              {items.filter((item) => !item.devOnly || mode === "developer").map((item) => (
                 <SidebarMenuItem key={item.title}>
                   <SidebarMenuButton asChild>
                     <NavLink
@@ -107,39 +88,13 @@ export function AppSidebar() {
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
-
-        {mode === "developer" && (
-          <SidebarGroup>
-            <SidebarGroupLabel className="text-[10px] font-medium uppercase tracking-[0.15em] text-muted-foreground px-3">
-              Developer
-            </SidebarGroupLabel>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                {devItems.map((item) => (
-                  <SidebarMenuItem key={item.title}>
-                    <SidebarMenuButton asChild>
-                      <NavLink
-                        to={item.url}
-                        className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-foreground rounded-xl transition-all duration-200"
-                        activeClassName="bg-sidebar-accent text-foreground font-medium"
-                      >
-                        <item.icon className="mr-2 h-4 w-4" />
-                        {!collapsed && <span className="text-sm tracking-wide">{item.title}</span>}
-                      </NavLink>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                ))}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-        )}
       </SidebarContent>
 
       <SidebarFooter className="p-4">
         {!collapsed && (
           <div className="space-y-3">
             <button
-              onClick={() => navigate("/mode-select")}
+              onClick={() => navigate("/settings")}
               className="flex items-center gap-2 text-[10px] text-muted-foreground hover:text-foreground transition-colors w-full tracking-wide"
             >
               <Settings className="h-3 w-3" />

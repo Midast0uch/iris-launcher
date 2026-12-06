@@ -67,8 +67,8 @@ const TailscalePage = () => {
     <PageTransition variant="fade">
       <div className="space-y-8">
         <SectionHeader
-          title="Tailscale Network"
-          description="Mesh VPN connectivity — access IRIS from your phone"
+          title="My devices"
+          description="Tailscale is how phones connect to IRIS today"
           action={
             <Button variant="outline" size="sm" onClick={fetchStatus} className="font-mono text-xs" disabled={loading}>
               <RefreshCw className={`h-3 w-3 mr-1 ${loading ? "animate-spin" : ""}`} />Refresh
@@ -255,7 +255,7 @@ const TailscalePage = () => {
                 {launcherQrUrl && (
                   <img
                     src={irisApi.getQRCodeUrl(launcherQrUrl)}
-                    alt="QR code for IRIS Launcher via Tailscale"
+                    alt="QR code for IRIS Home via Tailscale"
                     className="w-32 h-32 rounded-xl border border-border mb-3"
                   />
                 )}
