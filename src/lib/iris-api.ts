@@ -247,8 +247,17 @@ export const irisApi = {
     { method: "POST", body: JSON.stringify({ phrase }) },
   ),
 
+  // store=false: the phrase is returned but not saved. Home saves it through
+  // importDilithium only after the user confirms the words, so a cancelled
+  // flow never replaces the active identity.
   generateDilithium: () => apiFetch<{ ok: boolean; phrase: string; public_key: string }>(
-    "/api/memory/dilithium/generate",
+    "/api/memory/dilithium/generate?store=false",
     { method: "POST" },
+  ),
+
+  // Check a phrase against the stored identity. Stores nothing.
+  verifyDilithium: (phrase: string) => apiFetch<{ ok: boolean; matches: boolean }>(
+    "/api/memory/dilithium/verify",
+    { method: "POST", body: JSON.stringify({ phrase }) },
   ),
 };

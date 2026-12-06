@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Fingerprint, Key, Radio, ShieldCheck, Copy, AlertTriangle, CheckCircle, Plus, ArrowRight, Download, Loader2 } from "lucide-react";
+import { Fingerprint, Key, Radio, ShieldCheck, Copy, AlertTriangle, CheckCircle, Plus, ArrowRight, Download, Loader2, LifeBuoy, RefreshCw, XCircle } from "lucide-react";
 import { SectionHeader, DataRow, StatusBadge, MetricCard } from "@/components/dashboard/DashboardPrimitives";
 import { LiquidIcon } from "@/components/dashboard/LiquidIcon";
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,19 @@ import { irisApi } from "@/lib/iris-api";
 import { motion } from "framer-motion";
 import { useCallback } from "react";
 
-type Flow = "idle" | "generating" | "display" | "verify" | "complete" | "import" | "import-verifying";
+type Flow = "idle" | "generating" | "display" | "verify" | "saving" | "complete" | "import" | "import-verifying";
+
+// apiFetch errors read "409 Conflict: {json}"; show the backend's own words.
+function errorText(e: unknown, fallback: string): string {
+  if (!(e instanceof Error)) return fallback;
+  const i = e.message.indexOf("{");
+  if (i >= 0) {
+    try { const j = JSON.parse(e.message.slice(i)); if (j?.error || j?.detail) return String(j.error ?? j.detail); } catch { /* not JSON */ }
+  }
+  return e.message || fallback;
+}
+
+const emptyWords = () => Array(12).fill("") as string[];
 
 const IdentityPage = () => {
   const { identity, setIdentity, clearIdentity, isHydrated } = useApp();
@@ -24,10 +36,18 @@ const IdentityPage = () => {
   const [importWords, setImportWords] = useState(Array(12).fill(""));
   const [importError, setImportError] = useState("");
   const [generatedPhrase, setGeneratedPhrase] = useState<string[]>([]);
-  const [publicKey, setPublicKey] = useState("");
+  const [, setPublicKey] = useState("");
   const [apiError, setApiError] = useState("");
   const [busy, setBusy] = useState(false);
   const [keySource, setKeySource] = useState("");
+  const [memoryKeySource, setMemoryKeySource] = useState("");
+  // Active identity: "check" = test the written phrase, "confirm" = warn before
+  // replacing. replacing = run the create/restore flows over the active one.
+  const [activePanel, setActivePanel] = useState<"none" | "check" | "confirm">("none");
+  const [replacing, setReplacing] = useState(false);
+  const [checkWords, setCheckWords] = useState(emptyWords());
+  const [checkResult, setCheckResult] = useState<"" | "match" | "nomatch">("");
+  const [checkError, setCheckError] = useState("");
 
   const verifyIndices = [3, 8, 12];
 
@@ -47,6 +67,7 @@ const IdentityPage = () => {
         return;
       }
       setPublicKey(s.public_key);
+      setMemoryKeySource(s.key_source);
       setKeySource(s.source === "keyring" ? "OS Keychain" : s.source === "env" ? "Environment variable" : "");
       if (!identity || identity.publicKey !== s.public_key) {
         // Key exists but this launcher never saw it created: creation time unknown.
@@ -65,20 +86,53 @@ const IdentityPage = () => {
       setPublicKey(result.public_key);
       setFlow("display");
     } catch (e) {
-      setApiError(e instanceof Error ? e.message : "Could not create the identity.");
+      setApiError(errorText(e, "Could not create the identity."));
       setFlow("idle");
     } finally { setBusy(false); }
   }, []);
 
-  const handleVerify = () => {
+  // The new phrase is saved only here, after the user proves they wrote it down.
+  const handleVerify = async () => {
     const correct = verifyWords[0].toLowerCase().trim() === generatedPhrase[2]
       && verifyWords[1].toLowerCase().trim() === generatedPhrase[7]
       && verifyWords[2].toLowerCase().trim() === generatedPhrase[11];
     if (!correct) { setVerifyError(true); return; }
-    setVerifyError(false);
-    setIdentity({ nodeId: publicKey.slice(0, 16), publicKey, createdAt: new Date().toISOString() });
-    setFlow("complete");
+    setVerifyError(false); setBusy(true); setApiError(""); setFlow("saving");
+    try {
+      const result = await irisApi.importDilithium(generatedPhrase.join(" "));
+      setPublicKey(result.public_key);
+      setIdentity({ nodeId: result.public_key.slice(0, 16), publicKey: result.public_key, createdAt: new Date().toISOString() });
+      setGeneratedPhrase([]); setReplacing(false);
+      setFlow("complete");
+    } catch (e) {
+      setApiError(errorText(e, "Could not save the identity."));
+      setFlow("verify");
+    } finally { setBusy(false); }
   };
+
+  const handleCheck = async () => {
+    if (!checkWords.every((w) => w.trim().length > 0)) { setCheckError("Please fill in all 12 words."); return; }
+    setCheckError(""); setCheckResult(""); setBusy(true);
+    try {
+      const r = await irisApi.verifyDilithium(checkWords.join(" "));
+      setCheckResult(r.matches ? "match" : "nomatch");
+    } catch (e) {
+      setCheckError(errorText(e, "Could not check that phrase."));
+    } finally { setBusy(false); }
+  };
+
+  const closePanel = () => { setActivePanel("none"); setCheckWords(emptyWords()); setCheckResult(""); setCheckError(""); };
+
+  const startReplace = () => {
+    closePanel(); setReplacing(true); setFlow("idle"); setApiError("");
+    setAcknowledged(false); setVerifyWords(["", "", ""]); setImportWords(emptyWords()); setImportError("");
+  };
+
+  const cancelReplace = () => {
+    setReplacing(false); setFlow("idle"); setGeneratedPhrase([]); setApiError("");
+  };
+
+  const memoryBound = memoryKeySource === "dilithium";
 
   const handleImport = async () => {
     if (!importWords.every((w) => w.trim().length > 0)) { setImportError("Please fill in all 12 words."); return; }
@@ -87,9 +141,10 @@ const IdentityPage = () => {
       const result = await irisApi.importDilithium(importWords.join(" "));
       setPublicKey(result.public_key);
       setIdentity({ nodeId: result.public_key.slice(0, 16), publicKey: result.public_key, createdAt: new Date().toISOString() });
+      setReplacing(false);
       setFlow("complete");
     } catch (e) {
-      setImportError(e instanceof Error ? e.message : "Could not import that phrase.");
+      setImportError(errorText(e, "Could not import that phrase."));
       setFlow("import");
     } finally { setBusy(false); }
   };
@@ -100,7 +155,7 @@ const IdentityPage = () => {
 
   const createdDate = identity?.createdAt ? new Date(identity.createdAt) : null;
 
-  if (identity && flow !== "complete") {
+  if (identity && !replacing && flow !== "complete") {
     return (
       <PageTransition variant="scale">
         <div className="space-y-8">
@@ -131,6 +186,77 @@ const IdentityPage = () => {
             </div>
             <div className="glass-subtle rounded-xl p-3 font-mono text-xs text-primary break-all leading-relaxed">{identity.publicKey}</div>
           </div>
+
+          <div className="glass-card rounded-2xl p-6">
+            <h3 className="text-sm font-semibold text-foreground mb-2 flex items-center gap-3">
+              <LiquidIcon color="warning" size="sm"><LifeBuoy className="h-4 w-4" /></LiquidIcon>
+              Recovery
+            </h3>
+            <p className="text-xs text-muted-foreground tracking-wide mb-4">
+              Your 12-word phrase restores this identity on a new install. IRIS never stores the words, so it cannot show them again. Check your written copy while this identity still works.
+            </p>
+            {activePanel !== "check" && (
+              <Button variant="outline" size="sm" className="font-mono text-xs" onClick={() => { closePanel(); setActivePanel("check"); }}>
+                <ShieldCheck className="h-3 w-3 mr-1" />Check my phrase
+              </Button>
+            )}
+            {activePanel === "check" && (
+              <div className="space-y-4">
+                <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+                  {checkWords.map((word, i) => (
+                    <div key={i}>
+                      <label className="text-[10px] font-mono text-muted-foreground mb-1 block text-center">{i + 1}</label>
+                      <Input value={word} onChange={(e) => { const u = [...checkWords]; u[i] = e.target.value.toLowerCase().replace(/[^a-z]/g, ""); setCheckWords(u); setCheckResult(""); setCheckError(""); }} className="font-mono text-sm text-center glass-subtle border-0 text-foreground placeholder:text-muted-foreground h-10 px-1" placeholder="····" />
+                    </div>
+                  ))}
+                </div>
+                {checkResult === "match" && <div className="bg-success/10 border border-success/30 rounded-xl p-3 flex items-center gap-2"><CheckCircle className="h-4 w-4 text-success" /><span className="text-xs text-success font-mono">This phrase restores this identity. Keep it safe.</span></div>}
+                {checkResult === "nomatch" && <div className="bg-destructive/10 border border-destructive/30 rounded-xl p-3 flex items-center gap-2"><XCircle className="h-4 w-4 text-destructive" /><span className="text-xs text-destructive font-mono">This phrase is valid but belongs to a different identity. Check the order of the words.</span></div>}
+                {checkError && <div className="bg-destructive/10 border border-destructive/30 rounded-xl p-3 flex items-center gap-2"><AlertTriangle className="h-4 w-4 text-destructive" /><span className="text-xs text-destructive font-mono">{checkError}</span></div>}
+                <p className="text-[10px] text-muted-foreground tracking-wide">Lost the phrase? Use "Change identity" below to make a new one while this identity is still active.</p>
+                <div className="flex gap-3">
+                  <Button variant="outline" size="sm" className="font-mono text-xs" onClick={closePanel}>Close</Button>
+                  <Button size="sm" className="font-mono text-xs bg-primary text-primary-foreground hover:bg-primary/90" disabled={busy} onClick={handleCheck}>{busy ? <Loader2 className="h-3 w-3 mr-1 animate-spin" /> : <ShieldCheck className="h-3 w-3 mr-1" />}Check</Button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="glass-card rounded-2xl p-6">
+            <h3 className="text-sm font-semibold text-foreground mb-2 flex items-center gap-3">
+              <LiquidIcon color="accent" size="sm"><RefreshCw className="h-4 w-4" /></LiquidIcon>
+              Change identity
+            </h3>
+            <p className="text-xs text-muted-foreground tracking-wide mb-4">
+              Make a new identity, or restore a different one from its phrase. IRIS keeps one identity at a time.
+            </p>
+            {memoryBound && (
+              <div className="bg-warning/10 border border-warning/30 rounded-xl p-3 flex items-start gap-2 mb-4">
+                <AlertTriangle className="h-4 w-4 text-warning mt-0.5 shrink-0" />
+                <span className="text-xs text-warning">Your memory is locked with this identity. Re-key memory before you change it, or IRIS cannot open your memory. Restoring this same phrase is still allowed.</span>
+              </div>
+            )}
+            {activePanel !== "confirm" && (
+              <Button variant="outline" size="sm" className="font-mono text-xs" onClick={() => { closePanel(); setActivePanel("confirm"); }}>
+                <RefreshCw className="h-3 w-3 mr-1" />Change identity
+              </Button>
+            )}
+            {activePanel === "confirm" && (
+              <div className="space-y-4">
+                <div className="bg-destructive/10 border border-destructive/30 rounded-xl p-4 flex items-start gap-3">
+                  <AlertTriangle className="h-4 w-4 text-destructive mt-0.5 shrink-0" />
+                  <div className="text-xs text-muted-foreground space-y-1">
+                    <p className="font-semibold text-destructive">The current identity is replaced when you finish.</p>
+                    <p>Your Node ID changes. You can only get this identity back with its 12-word phrase. Your memory, settings and projects stay.</p>
+                  </div>
+                </div>
+                <div className="flex flex-col sm:flex-row gap-3">
+                  <Button variant="outline" size="sm" className="font-mono text-xs" onClick={closePanel}>Keep current</Button>
+                  <Button size="sm" className="font-mono text-xs bg-primary text-primary-foreground hover:bg-primary/90" onClick={startReplace}>I understand, continue<ArrowRight className="h-3 w-3 ml-1" /></Button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </PageTransition>
     );
@@ -148,12 +274,13 @@ const IdentityPage = () => {
             <LiquidIcon color="primary" size="xl" bounce className="mb-6">
               <Fingerprint className="h-10 w-10" />
             </LiquidIcon>
-            <h2 className="text-lg font-semibold text-foreground mb-2">No Identity Found</h2>
-            <p className="text-sm text-muted-foreground text-center max-w-sm mb-8 tracking-wide">Create a new post-quantum identity or restore an existing one from your recovery phrase.</p>
+            <h2 className="text-lg font-semibold text-foreground mb-2">{replacing ? "Change Identity" : "No Identity Found"}</h2>
+            <p className="text-sm text-muted-foreground text-center max-w-sm mb-8 tracking-wide">{replacing ? "Your current identity stays active until the new one is saved." : "Create a new post-quantum identity or restore an existing one from your recovery phrase."}</p>
             <div className="flex flex-col sm:flex-row gap-3 w-full max-w-sm">
               <Button onClick={handleGenerate} disabled={busy} className="flex-1 font-mono bg-primary text-primary-foreground hover:bg-primary/90" size="lg"><Plus className="h-4 w-4 mr-2" />Create New</Button>
               <Button onClick={() => setFlow("import")} variant="outline" className="flex-1 font-mono" size="lg"><Download className="h-4 w-4 mr-2" />Import Existing</Button>
             </div>
+            {replacing && <Button variant="ghost" size="sm" className="font-mono text-xs mt-4" onClick={cancelReplace}>Cancel - keep current identity</Button>}
             <p className="text-[10px] text-muted-foreground mt-4 font-mono tracking-wider">NIST FIPS 204 · Dilithium3</p>
           </motion.div>
         )}
@@ -198,6 +325,7 @@ const IdentityPage = () => {
               <label htmlFor="ack" className="text-sm text-foreground cursor-pointer select-none">I have written all 12 words in order</label>
             </div>
             <Button className="w-full font-mono bg-primary text-primary-foreground hover:bg-primary/90" disabled={!acknowledged} onClick={() => setFlow("verify")}>Continue to Verification<ArrowRight className="ml-2 h-4 w-4" /></Button>
+            {replacing && <Button variant="ghost" className="w-full font-mono text-xs" onClick={cancelReplace}>Cancel - keep current identity</Button>}
           </motion.div>
         )}
 
@@ -250,6 +378,16 @@ const IdentityPage = () => {
             <div className="text-center space-y-2">
               <h2 className="text-lg font-semibold text-foreground">Restoring Identity</h2>
               <p className="text-sm text-muted-foreground font-mono">Deriving keypair from mnemonic...</p>
+            </div>
+          </div>
+        )}
+
+        {flow === "saving" && (
+          <div className="flex flex-col items-center justify-center py-16 animate-enter space-y-8">
+            <AgentOrb active size="lg" />
+            <div className="text-center space-y-2">
+              <h2 className="text-lg font-semibold text-foreground">Saving Identity</h2>
+              <p className="text-sm text-muted-foreground font-mono">Storing the seed in the OS keychain...</p>
             </div>
           </div>
         )}
