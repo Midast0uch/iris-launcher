@@ -24,15 +24,15 @@ function Look({ light }: { light: boolean }) {
       if (!g) return;
       const box = (x: number, y: number, a: number, b: number) => {
         g.beginPath(); g.roundRect(x, y, a, b, 7);
-        g.fillStyle = light ? "#fff" : "#0a0e1b"; g.fill();
+        g.fillStyle = light ? "#fff" : "#121213"; g.fill();
         g.strokeStyle = light ? "rgba(20,40,80,.16)" : "rgba(160,190,255,.16)"; g.stroke();
       };
-      g.fillStyle = light ? "#eef1f4" : "#05060d"; g.fillRect(0, 0, w, h);
+      g.fillStyle = light ? "#eef1f4" : "#070708"; g.fillRect(0, 0, w, h);
       for (let y = 14; y < h - 6; y += 8) { g.fillStyle = ageColor(HUES, 1 - y / h); g.beginPath(); g.arc(16, y, 1.6, 0, TAU); g.fill(); }
       box(34, 12, w - 46, 54);
       box(34, 74, (w - 54) * 0.58, 34);
       box(42 + (w - 54) * 0.58, 74, (w - 54) * 0.42, 34);
-      g.fillStyle = light ? "#12161d" : "#e9edf6";
+      g.fillStyle = light ? "#12161d" : "#ededef";
       g.beginPath(); g.roundRect(48, 28, 70, 7, 3); g.fill();
       g.globalAlpha = 0.4; g.beginPath(); g.roundRect(48, 42, 48, 5, 2); g.fill(); g.globalAlpha = 1;
       paintMark(g, stillMark(), w - 52, 39, 21, { hues: HUES, edge: light ? 0.7 : 0 });

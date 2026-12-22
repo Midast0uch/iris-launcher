@@ -1,12 +1,12 @@
-/* IRIS Home. The approved design: IRISVOICE/docs/brand/home-mockup.html (2026-12-22): flat, no glass, no gloss. */
+/* IRIS Home. The approved design: IRISVOICE/docs/brand/README.md: flat, no glass, no gloss. */
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root, .dark {
-  --ih-bg: #05060d; --ih-card: #0a0e1b; --ih-card2: #0f1526; --ih-ink: #e9edf6; --ih-soft: #aab3c5;
-  --ih-line: rgba(160, 190, 255, .14); --ih-lift: rgba(160, 190, 255, .06);
-  --ih-btn: #e6e9f2; --ih-btn-ink: #080914; --ih-now: #33e0ff;
+  --ih-bg: #070708; --ih-card: #121213; --ih-card2: #1c1c1d; --ih-ink: #ededef; --ih-soft: #b3b3b5;
+  --ih-line: rgba(255, 255, 255, .14); --ih-lift: rgba(255, 255, 255, .06);
+  --ih-btn: #eaeaec; --ih-btn-ink: #0a0a0b; --ih-now: #33e0ff;
   --ih-bad: #ff9d8f; --ih-good: #6fe0ae; --ih-warn: #f2c56b;
   color-scheme: dark;
 }
