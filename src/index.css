@@ -17,7 +17,7 @@
   --ih-bad: #b3261e; --ih-good: #12734a; --ih-warn: #7d5200;
   color-scheme: light;
 }
-:root { --ih-say: Outfit, sans-serif; --ih-text: "Space Grotesk", sans-serif; --ih-mono: "JetBrains Mono", monospace; }
+:root { --ih-say: Outfit, sans-serif; --ih-text: Outfit, sans-serif; --ih-mono: "JetBrains Mono", monospace; }
 
 @layer base {
   body { margin: 0; background: var(--ih-bg); color: var(--ih-ink); font: 15px/1.5 var(--ih-text); -webkit-font-smoothing: antialiased; transition: background .4s, color .4s; }
@@ -66,7 +66,7 @@
   .ih-it b, .ih-it small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ih-it b { font-weight: 500; }
   .ih-it small { grid-column: 2 / 4; font-size: 13.5px; color: var(--ih-soft); }
-  .ih-it em { font: 12.5px var(--ih-mono); color: var(--ih-soft); }
+  .ih-it em { font: 12.5px var(--ih-text); color: var(--ih-soft); }
   .ih-it em.new { color: var(--ih-now); }
 
   .ih-in { max-width: 800px; padding: 28px 40px 48px; }
@@ -106,13 +106,13 @@
   .ih-note.bad { color: var(--ih-bad); } .ih-note.good { color: var(--ih-good); } .ih-note.warn { color: var(--ih-warn); }
 
   .ih-words { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; overflow: hidden; border: 1px solid var(--ih-line); border-radius: 12px; background: var(--ih-line); }
-  .ih-words > * { display: block; background: var(--ih-card); padding: 8px 12px 9px; text-align: left; font: 500 15px var(--ih-mono); }
+  .ih-words > * { display: block; background: var(--ih-card); padding: 8px 12px 9px; text-align: left; font: 500 15px var(--ih-text); }
   .ih-words small { display: block; font: 12.5px var(--ih-text); color: var(--ih-soft); }
   .ih-words input { width: 100%; padding: 0; background: none; font: inherit; color: inherit; outline: none; }
   .ih-words label:focus-within { box-shadow: inset 0 -2px var(--ih-now); }
 
   .ih-who { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 24px; margin-bottom: 16px; padding: 26px 28px; border: 1px solid var(--ih-line); border-radius: 18px; background: var(--ih-card); }
-  .ih-who b { font: 500 40px/1.1 var(--ih-mono); letter-spacing: .02em; }
+  .ih-who b { font: 500 40px/1.1 var(--ih-text); letter-spacing: .02em; }
   .ih-who p { margin: 6px 0 0; color: var(--ih-soft); }
   .ih-key { max-height: 190px; overflow-y: auto; margin-top: 10px; font: 13px/1.6 var(--ih-mono); color: var(--ih-soft); word-break: break-all; }
 
