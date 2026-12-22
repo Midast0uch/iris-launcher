@@ -1,16 +1,11 @@
-import { useState, useEffect } from "react";
-import { Fingerprint, Key, Radio, ShieldCheck, Copy, AlertTriangle, CheckCircle, Plus, ArrowRight, Download, Loader2, LifeBuoy, RefreshCw, XCircle, Eye, EyeOff } from "lucide-react";
-import { SectionHeader, DataRow, StatusBadge, MetricCard } from "@/components/dashboard/DashboardPrimitives";
-import { LiquidIcon } from "@/components/dashboard/LiquidIcon";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Checkbox } from "@/components/ui/checkbox";
-import { PageTransition } from "@/components/dashboard/PageTransition";
-import { AgentOrb } from "@/components/dashboard/AgentOrb";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { HUES, drawMark, useMarkState } from "@/components/home/stage";
+import { Full, Note, Page, Panel, Row, WordFields } from "@/components/home/ui";
 import { useApp } from "@/contexts/AppContext";
+import { useTheme } from "@/contexts/ThemeContext";
 import { irisApi } from "@/lib/iris-api";
-import { motion } from "framer-motion";
-import { useCallback } from "react";
+import { MarkPlayer } from "@/lib/mark/motion";
+import { fitCanvas, paintMark } from "@/lib/mark/paint";
 
 type Flow = "idle" | "generating" | "display" | "verify" | "saving" | "complete" | "import" | "import-verifying";
 
@@ -25,6 +20,26 @@ function errorText(e: unknown, fallback: string): string {
 }
 
 const emptyWords = () => Array(12).fill("") as string[];
+
+function Busy({ title, lead }: { title: string; lead: string }) {
+  useMarkState("working");
+  return <Full title={title} lead={lead} />;
+}
+
+/** The forever sign: this identity is kept for good. */
+function Forever() {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const { theme } = useTheme();
+  useEffect(() => {
+    const player = new MarkPlayer("rest");
+    player.still = true;
+    player.draw("forever", Infinity);
+    const g = fitCanvas(ref.current!, 150, 96);
+    const wide = Math.max(...player.points.map(([x, , r]) => Math.abs(x) + r));
+    if (g) paintMark(g, player.points, 75, 48, 71 / wide, { hues: HUES, tint: 1, edge: theme === "light" ? 0.9 : 0 });
+  }, [theme]);
+  return <canvas ref={ref} style={{ width: 150, height: 96 }} aria-hidden="true" />;
+}
 
 const IdentityPage = () => {
   const { identity, setIdentity, clearIdentity, isHydrated } = useApp();
@@ -105,7 +120,7 @@ const IdentityPage = () => {
       setPublicKey(result.public_key);
       setIdentity({ nodeId: result.public_key.slice(0, 16), publicKey: result.public_key, createdAt: new Date().toISOString() });
       setGeneratedPhrase([]); setReplacing(false);
-      setFlow("complete");
+      setFlow("complete"); drawMark("forever", 3);
     } catch (e) {
       setApiError(errorText(e, "Could not save the identity."));
       setFlow("verify");
@@ -144,7 +159,7 @@ const IdentityPage = () => {
       setPublicKey(result.public_key);
       setIdentity({ nodeId: result.public_key.slice(0, 16), publicKey: result.public_key, createdAt: new Date().toISOString() });
       setReplacing(false);
-      setFlow("complete");
+      setFlow("complete"); drawMark("forever", 3);
     } catch (e) {
       setImportError(errorText(e, "Could not import that phrase."));
       setFlow("import");
@@ -161,272 +176,139 @@ const IdentityPage = () => {
 
   const createdDate = identity?.createdAt ? new Date(identity.createdAt) : null;
 
-  if (identity && !replacing && flow !== "complete") {
+  const cancel = replacing && <button type="button" className="ih-two" onClick={cancelReplace}>Keep my identity</button>;
+  const problem = apiError && <Note kind="bad">{apiError}</Note>;
+
+  if (flow === "generating") return <Busy title="I’m making your identity." lead="This takes a few seconds." />;
+  if (flow === "import-verifying") return <Busy title="I’m bringing your identity back." lead="This takes a few seconds." />;
+  if (flow === "saving") return <Busy title="I’m saving your identity." lead="It goes into the safe store of this computer." />;
+
+  if (flow === "display") {
     return (
-      <PageTransition variant="scale">
-        <div className="space-y-8">
-          <SectionHeader title="Post-Quantum Identity" description="Dilithium3 keypair stored by the IRIS backend" />
-          <div className="flex flex-wrap gap-2">
-            <StatusBadge status="online" label="IDENTITY ACTIVE" />
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <MetricCard label="Node ID" value={identity.nodeId.slice(0, 8)} icon={<Radio className="h-4 w-4" />} accent="primary" subtitle="Truncated — full 16 chars" />
-            <MetricCard label="Algorithm" value="Dilithium3" icon={<ShieldCheck className="h-4 w-4" />} accent="accent" subtitle="NIST FIPS 204" />
-            <MetricCard label="Created" value={createdDate ? createdDate.toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "Unknown"} icon={<Key className="h-4 w-4" />} accent="success" subtitle={createdDate ? createdDate.getFullYear().toString() : "Not recorded"} />
-          </div>
-          <div className="glass-card rounded-2xl p-6">
-            <h3 className="text-sm font-semibold text-foreground mb-5 flex items-center gap-3">
-              <LiquidIcon color="primary" size="sm"><Fingerprint className="h-4 w-4" /></LiquidIcon>
-              Identity Details
-            </h3>
-            <DataRow label="Full Node ID" value={identity.nodeId} />
-            {keySource && <DataRow label="Key Storage" value={keySource} />}
-            <DataRow label="Created At" value={createdDate ? createdDate.toLocaleString() : "Unknown"} />
-          </div>
-          <div className="glass-card rounded-2xl p-6">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-sm font-semibold text-foreground">Public Key</h3>
-              <Button variant="outline" size="sm" onClick={handleCopy} className="h-7 text-xs font-mono">
-                <Copy className="h-3 w-3 mr-1" />{copied ? "Copied" : copyFailed ? "Copy failed" : "Copy"}
-              </Button>
-            </div>
-            {/* The Dilithium key is ~3,900 hex characters: hidden by default,
-                copied whole. People share invites, not this key. */}
-            {showKey ? (
-              <div className="glass-subtle rounded-xl p-3 font-mono text-xs text-primary break-all leading-relaxed max-h-48 overflow-y-auto">{identity.publicKey}</div>
-            ) : (
-              <div className="glass-subtle rounded-xl p-3 font-mono text-xs text-muted-foreground">
-                <span className="text-primary">{identity.publicKey.slice(0, 8)}</span> ···· <span className="text-primary">{identity.publicKey.slice(-8)}</span>
-                <span className="ml-2 text-[10px]">({identity.publicKey.length / 2} bytes, hidden)</span>
-              </div>
-            )}
-            <div className="flex items-center justify-between mt-3">
-              <p className="text-[10px] text-muted-foreground tracking-wide">You never type this key. Copy it only to check it or to give it to a tool.</p>
-              <Button variant="ghost" size="sm" onClick={() => setShowKey((v) => !v)} className="h-7 text-xs font-mono shrink-0">
-                {showKey ? <EyeOff className="h-3 w-3 mr-1" /> : <Eye className="h-3 w-3 mr-1" />}{showKey ? "Hide" : "Show"}
-              </Button>
-            </div>
-          </div>
-
-          <div className="glass-card rounded-2xl p-6">
-            <h3 className="text-sm font-semibold text-foreground mb-2 flex items-center gap-3">
-              <LiquidIcon color="warning" size="sm"><LifeBuoy className="h-4 w-4" /></LiquidIcon>
-              Recovery
-            </h3>
-            <p className="text-xs text-muted-foreground tracking-wide mb-4">
-              Your 12-word phrase restores this identity on a new install. IRIS never stores the words, so it cannot show them again. Check your written copy while this identity still works.
-            </p>
-            {activePanel !== "check" && (
-              <Button variant="outline" size="sm" className="font-mono text-xs" onClick={() => { closePanel(); setActivePanel("check"); }}>
-                <ShieldCheck className="h-3 w-3 mr-1" />Check my phrase
-              </Button>
-            )}
-            {activePanel === "check" && (
-              <div className="space-y-4">
-                <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-                  {checkWords.map((word, i) => (
-                    <div key={i}>
-                      <label className="text-[10px] font-mono text-muted-foreground mb-1 block text-center">{i + 1}</label>
-                      <Input value={word} onChange={(e) => { const u = [...checkWords]; u[i] = e.target.value.toLowerCase().replace(/[^a-z]/g, ""); setCheckWords(u); setCheckResult(""); setCheckError(""); }} className="font-mono text-sm text-center glass-subtle border-0 text-foreground placeholder:text-muted-foreground h-10 px-1" placeholder="····" />
-                    </div>
-                  ))}
-                </div>
-                {checkResult === "match" && <div className="bg-success/10 border border-success/30 rounded-xl p-3 flex items-center gap-2"><CheckCircle className="h-4 w-4 text-success" /><span className="text-xs text-success font-mono">This phrase restores this identity. Keep it safe.</span></div>}
-                {checkResult === "nomatch" && <div className="bg-destructive/10 border border-destructive/30 rounded-xl p-3 flex items-center gap-2"><XCircle className="h-4 w-4 text-destructive" /><span className="text-xs text-destructive font-mono">This phrase is valid but belongs to a different identity. Check the order of the words.</span></div>}
-                {checkError && <div className="bg-destructive/10 border border-destructive/30 rounded-xl p-3 flex items-center gap-2"><AlertTriangle className="h-4 w-4 text-destructive" /><span className="text-xs text-destructive font-mono">{checkError}</span></div>}
-                <p className="text-[10px] text-muted-foreground tracking-wide">Lost the phrase? Use "Change identity" below to make a new one while this identity is still active.</p>
-                <div className="flex gap-3">
-                  <Button variant="outline" size="sm" className="font-mono text-xs" onClick={closePanel}>Close</Button>
-                  <Button size="sm" className="font-mono text-xs bg-primary text-primary-foreground hover:bg-primary/90" disabled={busy} onClick={handleCheck}>{busy ? <Loader2 className="h-3 w-3 mr-1 animate-spin" /> : <ShieldCheck className="h-3 w-3 mr-1" />}Check</Button>
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="glass-card rounded-2xl p-6">
-            <h3 className="text-sm font-semibold text-foreground mb-2 flex items-center gap-3">
-              <LiquidIcon color="accent" size="sm"><RefreshCw className="h-4 w-4" /></LiquidIcon>
-              Change identity
-            </h3>
-            <p className="text-xs text-muted-foreground tracking-wide mb-4">
-              Make a new identity, or restore a different one from its phrase. IRIS keeps one identity at a time.
-            </p>
-            {memoryBound && (
-              <div className="bg-warning/10 border border-warning/30 rounded-xl p-3 flex items-start gap-2 mb-4">
-                <AlertTriangle className="h-4 w-4 text-warning mt-0.5 shrink-0" />
-                <span className="text-xs text-warning">Your memory is locked with this identity. Re-key memory before you change it, or IRIS cannot open your memory. Restoring this same phrase is still allowed.</span>
-              </div>
-            )}
-            {activePanel !== "confirm" && (
-              <Button variant="outline" size="sm" className="font-mono text-xs" onClick={() => { closePanel(); setActivePanel("confirm"); }}>
-                <RefreshCw className="h-3 w-3 mr-1" />Change identity
-              </Button>
-            )}
-            {activePanel === "confirm" && (
-              <div className="space-y-4">
-                <div className="bg-destructive/10 border border-destructive/30 rounded-xl p-4 flex items-start gap-3">
-                  <AlertTriangle className="h-4 w-4 text-destructive mt-0.5 shrink-0" />
-                  <div className="text-xs text-muted-foreground space-y-1">
-                    <p className="font-semibold text-destructive">The current identity is replaced when you finish.</p>
-                    <p>Your Node ID changes. You can only get this identity back with its 12-word phrase. Your memory, settings and projects stay.</p>
-                  </div>
-                </div>
-                <div className="flex flex-col sm:flex-row gap-3">
-                  <Button variant="outline" size="sm" className="font-mono text-xs" onClick={closePanel}>Keep current</Button>
-                  <Button size="sm" className="font-mono text-xs bg-primary text-primary-foreground hover:bg-primary/90" onClick={startReplace}>I understand, continue<ArrowRight className="h-3 w-3 ml-1" /></Button>
-                </div>
-              </div>
-            )}
+      <Full small title="Write down these 12 words." lead="They are the only way back to your identity. IRIS shows them once and does not keep them.">
+        <div className="body">
+          <div className="ih-words">{generatedPhrase.map((word, i) => <div key={i}><small>{i + 1}</small>{word}</div>)}</div>
+          <div className="ih-acts">
+            <button type="button" className="ih-go" onClick={() => { setAcknowledged(true); setFlow("verify"); }}>I have written them down</button>
+            {cancel}
           </div>
         </div>
-      </PageTransition>
+      </Full>
+    );
+  }
+
+  if (flow === "verify" && acknowledged) {
+    return (
+      <Full small title="Show me that you have them." lead="Type these three words from your paper.">
+        <form className="body" onSubmit={(e) => { e.preventDefault(); if (!verifyWords.some((w) => !w.trim())) void handleVerify(); }}>
+          <div className="ih-words" style={{ gridTemplateColumns: "repeat(3, 1fr)" }}>
+            {verifyIndices.map((n, i) => (
+              <label key={n}>
+                <small>Word {n}</small>
+                <input value={verifyWords[i]} autoFocus={i === 0} autoComplete="off" spellCheck={false} aria-label={`Word ${n}`}
+                  onChange={(e) => { setVerifyWords(verifyWords.map((w, k) => (k === i ? e.target.value : w))); setVerifyError(false); }} />
+              </label>
+            ))}
+          </div>
+          {verifyError && <Note kind="bad">These are not the right words. Look at your paper and try again.</Note>}
+          {problem}
+          <div className="ih-acts">
+            <button type="submit" className="ih-go" disabled={busy || verifyWords.some((w) => !w.trim())}>Save my identity</button>
+            <button type="button" className="ih-two" onClick={() => setFlow("display")}>Show the words again</button>
+            {cancel}
+          </div>
+        </form>
+      </Full>
+    );
+  }
+
+  if (flow === "import") {
+    return (
+      <Full small title="Type your 12 words." lead="They bring your identity back on this computer.">
+        <form className="body" onSubmit={(e) => { e.preventDefault(); if (!busy) void handleImport(); }}>
+          <WordFields words={importWords} onChange={(w) => { setImportWords(w); setImportError(""); }} />
+          {importError && <Note kind="bad">{importError}</Note>}
+          <div className="ih-acts">
+            <button type="submit" className="ih-go" disabled={busy}>Bring it back</button>
+            <button type="button" className="ih-two" onClick={() => { setFlow("idle"); setImportWords(emptyWords()); setImportError(""); }}>Back</button>
+          </div>
+        </form>
+      </Full>
+    );
+  }
+
+  if (flow === "complete") {
+    return (
+      <Full title="Saved. This one is yours." lead={identity ? <>Your identity is <code>{identity.nodeId.slice(0, 8)}</code>.</> : undefined}>
+        <button type="button" className="ih-go" onClick={() => setFlow("idle")}>Go to Identity</button>
+      </Full>
+    );
+  }
+
+  if (!identity || replacing) {
+    return (
+      <Page title={replacing ? "A new identity" : "You have no identity yet"}
+        lead={replacing ? "The one you have stays until the new one is saved." : "IRIS uses an identity to sign what belongs to you. It stays on this computer."} action={cancel}>
+        {problem}
+        <Panel>
+          <Row title="Make a new one" text="IRIS gives you 12 words to write down.">
+            <button type="button" className="ih-go" disabled={busy} onClick={() => void handleGenerate()}>Make it</button>
+          </Row>
+          <Row title="Bring one back" text="From the 12 words that you wrote down before.">
+            <button type="button" className="ih-two" onClick={() => setFlow("import")}>Type the words</button>
+          </Row>
+        </Panel>
+      </Page>
     );
   }
 
   return (
-    <PageTransition variant="scale">
-      <div className="space-y-8">
-        <SectionHeader title="Post-Quantum Identity" description="Generate or import a Dilithium3 keypair" />
-
-        {apiError && <div className="bg-destructive/10 border border-destructive/30 rounded-xl p-3 flex items-center gap-2"><AlertTriangle className="h-4 w-4 text-destructive" /><span className="text-xs text-destructive font-mono">{apiError}</span></div>}
-
-        {flow === "idle" && (
-          <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }} className="flex flex-col items-center justify-center py-12">
-            <LiquidIcon color="primary" size="xl" bounce className="mb-6">
-              <Fingerprint className="h-10 w-10" />
-            </LiquidIcon>
-            <h2 className="text-lg font-semibold text-foreground mb-2">{replacing ? "Change Identity" : "No Identity Found"}</h2>
-            <p className="text-sm text-muted-foreground text-center max-w-sm mb-8 tracking-wide">{replacing ? "Your current identity stays active until the new one is saved." : "Create a new post-quantum identity or restore an existing one from your recovery phrase."}</p>
-            <div className="flex flex-col sm:flex-row gap-3 w-full max-w-sm">
-              <Button onClick={handleGenerate} disabled={busy} className="flex-1 font-mono bg-primary text-primary-foreground hover:bg-primary/90" size="lg"><Plus className="h-4 w-4 mr-2" />Create New</Button>
-              <Button onClick={() => setFlow("import")} variant="outline" className="flex-1 font-mono" size="lg"><Download className="h-4 w-4 mr-2" />Import Existing</Button>
-            </div>
-            {replacing && <Button variant="ghost" size="sm" className="font-mono text-xs mt-4" onClick={cancelReplace}>Cancel - keep current identity</Button>}
-            <p className="text-[10px] text-muted-foreground mt-4 font-mono tracking-wider">NIST FIPS 204 · Dilithium3</p>
-          </motion.div>
-        )}
-
-        {flow === "generating" && (
-          <div className="flex flex-col items-center justify-center py-16 animate-enter space-y-8">
-            <AgentOrb active size="lg" />
-            <div className="text-center space-y-2">
-              <h2 className="text-lg font-semibold text-foreground">Generating Keypair</h2>
-              <p className="text-sm text-muted-foreground font-mono">Dilithium3 (NIST FIPS 204)</p>
-            </div>
-            <Loader2 className="h-5 w-5 animate-spin text-primary" />
-          </div>
-        )}
-
-        {flow === "display" && (
-          <motion.div initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }} className="space-y-6 max-w-lg mx-auto">
-            <div className="text-center space-y-2">
-              <div className="flex justify-center mb-4">
-                <LiquidIcon color="warning" size="lg" bounce><Key className="h-6 w-6" /></LiquidIcon>
-              </div>
-              <h2 className="text-lg font-semibold text-foreground">Recovery Seed Phrase</h2>
-              <p className="text-sm text-muted-foreground tracking-wide">Write these 12 words down on paper. This is the <span className="text-warning font-medium">only way</span> to recover your identity.</p>
-            </div>
-            <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-              {generatedPhrase.map((word, i) => (
-                <motion.div key={i} initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: i * 0.05, type: "spring" as const, stiffness: 400, damping: 20 }} className="glass-card rounded-xl p-3 text-center">
-                  <span className="text-[10px] font-mono text-muted-foreground block mb-0.5">{i + 1}</span>
-                  <span className="text-sm font-mono font-bold text-warning">{word}</span>
-                </motion.div>
-              ))}
-            </div>
-            <div className="glass-card rounded-xl p-4 flex items-start gap-3 border-destructive/20">
-              <AlertTriangle className="h-4 w-4 text-destructive mt-0.5 shrink-0" />
-              <div className="text-xs text-muted-foreground space-y-1">
-                <p className="font-semibold text-destructive">This phrase is shown once and never stored.</p>
-                <p>Losing it means permanent loss of your identity. There is no reset.</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-3 glass-card rounded-xl p-4">
-              <Checkbox id="ack" checked={acknowledged} onCheckedChange={(c) => setAcknowledged(c === true)} />
-              <label htmlFor="ack" className="text-sm text-foreground cursor-pointer select-none">I have written all 12 words in order</label>
-            </div>
-            <Button className="w-full font-mono bg-primary text-primary-foreground hover:bg-primary/90" disabled={!acknowledged} onClick={() => setFlow("verify")}>Continue to Verification<ArrowRight className="ml-2 h-4 w-4" /></Button>
-            {replacing && <Button variant="ghost" className="w-full font-mono text-xs" onClick={cancelReplace}>Cancel - keep current identity</Button>}
-          </motion.div>
-        )}
-
-        {flow === "verify" && (
-          <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }} className="space-y-6 max-w-lg mx-auto">
-            <div className="text-center space-y-2">
-              <div className="flex justify-center mb-4"><LiquidIcon color="primary" size="lg" bounce><ShieldCheck className="h-6 w-6" /></LiquidIcon></div>
-              <h2 className="text-lg font-semibold text-foreground">Verify Your Backup</h2>
-              <p className="text-sm text-muted-foreground">Enter words {verifyIndices.map((n, i) => (<span key={n}><span className="font-mono text-primary">#{n}</span>{i < verifyIndices.length - 1 && (i === verifyIndices.length - 2 ? ", and " : ", ")}</span>))}</p>
-            </div>
-            <div className="space-y-3">
-              {verifyIndices.map((num, i) => (
-                <motion.div key={num} initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.08, type: "spring" as const, stiffness: 300, damping: 25 }}>
-                  <label className="text-xs font-mono text-muted-foreground mb-1.5 block">Word #{num}</label>
-                  <Input value={verifyWords[i]} onChange={(e) => { const u = [...verifyWords]; u[i] = e.target.value; setVerifyWords(u); setVerifyError(false); }} placeholder={`Enter word ${num}`} className="font-mono glass-subtle border-0 text-foreground placeholder:text-muted-foreground" />
-                </motion.div>
-              ))}
-            </div>
-            {verifyError && <div className="bg-destructive/10 border border-destructive/30 rounded-xl p-3 flex items-center gap-2"><AlertTriangle className="h-4 w-4 text-destructive" /><span className="text-xs text-destructive font-mono">Incorrect. Check your written copy and try again.</span></div>}
-            <Button className="w-full font-mono bg-primary text-primary-foreground hover:bg-primary/90" disabled={verifyWords.some((w) => !w.trim())} onClick={handleVerify}>Verify & Create Identity<CheckCircle className="ml-2 h-4 w-4" /></Button>
-          </motion.div>
-        )}
-
-        {flow === "import" && (
-          <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }} className="space-y-6 max-w-lg mx-auto">
-            <div className="text-center space-y-2">
-              <div className="flex justify-center mb-4"><LiquidIcon color="accent" size="lg" bounce><Download className="h-6 w-6" /></LiquidIcon></div>
-              <h2 className="text-lg font-semibold text-foreground">Import Identity</h2>
-              <p className="text-sm text-muted-foreground tracking-wide">Enter your 12-word recovery seed phrase to restore an existing identity.</p>
-            </div>
-            <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-              {importWords.map((word, i) => (
-                <motion.div key={i} initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: i * 0.03, type: "spring" as const, stiffness: 400, damping: 20 }}>
-                  <label className="text-[10px] font-mono text-muted-foreground mb-1 block text-center">{i + 1}</label>
-                  <Input value={word} onChange={(e) => { const u = [...importWords]; u[i] = e.target.value.toLowerCase().replace(/[^a-z]/g, ""); setImportWords(u); setImportError(""); }} className="font-mono text-sm text-center glass-subtle border-0 text-foreground placeholder:text-muted-foreground h-10 px-1" placeholder="····" />
-                </motion.div>
-              ))}
-            </div>
-            {importError && <div className="bg-destructive/10 border border-destructive/30 rounded-xl p-3 flex items-center gap-2"><AlertTriangle className="h-4 w-4 text-destructive" /><span className="text-xs text-destructive font-mono">{importError}</span></div>}
-            <div className="flex gap-3">
-              <Button variant="outline" className="flex-1 font-mono" onClick={() => { setFlow("idle"); setImportWords(Array(12).fill("")); setImportError(""); }}>Back</Button>
-              <Button className="flex-1 font-mono bg-accent text-accent-foreground hover:bg-accent/90" disabled={busy} onClick={handleImport}>Restore Identity<ArrowRight className="ml-2 h-4 w-4" /></Button>
-            </div>
-          </motion.div>
-        )}
-
-        {flow === "import-verifying" && (
-          <div className="flex flex-col items-center justify-center py-16 animate-enter space-y-8">
-            <AgentOrb active size="lg" />
-            <div className="text-center space-y-2">
-              <h2 className="text-lg font-semibold text-foreground">Restoring Identity</h2>
-              <p className="text-sm text-muted-foreground font-mono">Deriving keypair from mnemonic...</p>
-            </div>
-          </div>
-        )}
-
-        {flow === "saving" && (
-          <div className="flex flex-col items-center justify-center py-16 animate-enter space-y-8">
-            <AgentOrb active size="lg" />
-            <div className="text-center space-y-2">
-              <h2 className="text-lg font-semibold text-foreground">Saving Identity</h2>
-              <p className="text-sm text-muted-foreground font-mono">Storing the seed in the OS keychain...</p>
-            </div>
-          </div>
-        )}
-
-        {flow === "complete" && (
-          <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ type: "spring" as const, stiffness: 300, damping: 20 }} className="text-center py-12 space-y-6">
-            <div className="flex justify-center">
-              <LiquidIcon color="success" size="xl" bounce><CheckCircle className="h-8 w-8" /></LiquidIcon>
-            </div>
-            <div className="space-y-2">
-              <h2 className="text-lg font-semibold text-foreground">Identity Ready</h2>
-              <p className="text-sm text-muted-foreground tracking-wide">Your keypair is stored by the IRIS backend.</p>
-            </div>
-            <Button className="font-mono bg-primary text-primary-foreground hover:bg-primary/90" onClick={() => setFlow("idle")}>View Identity Details<ArrowRight className="ml-2 h-4 w-4" /></Button>
-          </motion.div>
-        )}
+    <Page title="This is you" lead="IRIS uses this identity to sign what belongs to you. It stays on this computer.">
+      <div className="ih-who">
+        <div>
+          <b>{identity.nodeId.slice(0, 8)}</b>
+          <p>{createdDate ? `Yours since ${createdDate.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}. ` : ""}Protected against quantum computers.</p>
+        </div>
+        <Forever />
       </div>
-    </PageTransition>
+      <Panel>
+        <Row title="Public key" text="You never type this key. Copy it only to give it to a tool."
+          below={showKey && <div className="ih-key">{identity.publicKey}</div>}>
+          <button type="button" className="ih-two" onClick={() => setShowKey((v) => !v)}>{showKey ? "Hide" : "Show"}</button>
+          <button type="button" className="ih-two" onClick={handleCopy}>{copied ? "Copied" : copyFailed ? "Not copied" : "Copy"}</button>
+        </Row>
+        <Row title="Recovery phrase" text="Your 12 words bring this identity back on a new computer. IRIS does not keep them, so check your written copy.">
+          <button type="button" className="ih-two" aria-expanded={activePanel === "check"} onClick={() => { const open = activePanel === "check"; closePanel(); if (!open) setActivePanel("check"); }}>
+            {activePanel === "check" ? "Close" : "Check my phrase"}
+          </button>
+        </Row>
+        {activePanel === "check" && (
+          <form className="ih-pad" onSubmit={(e) => { e.preventDefault(); if (!busy) void handleCheck(); }}>
+            <WordFields words={checkWords} onChange={(w) => { setCheckWords(w); setCheckResult(""); setCheckError(""); }} />
+            {checkResult === "match" && <Note kind="good">These words bring this identity back. Keep them safe.</Note>}
+            {checkResult === "nomatch" && <Note kind="bad">These words are right, but they belong to another identity. Look at their order.</Note>}
+            {checkError && <Note kind="bad">{checkError}</Note>}
+            <div className="ih-acts">
+              <button type="submit" className="ih-go" disabled={busy}>{busy ? "Checking…" : "Check"}</button>
+              <span style={{ color: "var(--ih-soft)", fontSize: 14 }}>Lost the words? Make a new identity while this one still works.</span>
+            </div>
+          </form>
+        )}
+        <Row title="Change identity" text="Make a new one, or bring back another one from its phrase.">
+          <button type="button" className="ih-two" aria-expanded={activePanel === "confirm"} onClick={() => { const open = activePanel === "confirm"; closePanel(); if (!open) setActivePanel("confirm"); }}>
+            {activePanel === "confirm" ? "Keep this one" : "Change identity"}
+          </button>
+        </Row>
+        {activePanel === "confirm" && (
+          <div className="ih-pad">
+            {memoryBound && <Note kind="warn">Your memory is locked with this identity. Give your memory a new key first, or IRIS cannot open it. You can still bring back this same identity.</Note>}
+            <Note kind="bad">At the end, the new identity takes the place of this one. Only its 12 words can bring this one back. Your memory, settings and projects stay.</Note>
+            <div className="ih-acts"><button type="button" className="ih-go" onClick={startReplace}>I understand, go on</button></div>
+          </div>
+        )}
+        <Row title="Details" text={`Dilithium3 (NIST FIPS 204)${keySource ? ` · kept in: ${keySource}` : ""}`}><code>{identity.nodeId}</code></Row>
+      </Panel>
+    </Page>
   );
 };
 

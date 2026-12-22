@@ -43,6 +43,32 @@ export interface LauncherStatus {
   pendingWrites: number;
   uptime: string;
   uptimeSeconds: number | null;
+  /** What the user asked in the turn that runs now. */
+  workingOn?: string | null;
+  thinksWith?: { model: string; local: boolean } | null;
+  /** The words that wake IRIS; null when it does not listen for them. */
+  wakePhrase?: string | null;
+}
+
+export interface ThreadSummary {
+  id: string;
+  title: string;
+  pinned: boolean;
+  updated_at: string;
+  strand_count: number;
+  message_count: number;
+  last_preview: string;
+}
+
+export interface NotificationRow {
+  id: string;
+  /** "completion" is a long job that is done. */
+  type: string;
+  title: string;
+  message: string;
+  timestamp: number;
+  /** "chat:<conversation>:<turn>" when it belongs to a conversation. */
+  link?: string;
 }
 
 export interface GitHubRepo {
@@ -134,6 +160,11 @@ export const irisApi = {
     }),
 
   getLauncherStatus: () => apiFetch<LauncherStatus>("/api/launcher/status"),
+
+  getThreads: () => apiFetch<ThreadSummary[]>("/api/threads"),
+
+  getNotifications: (limit = 30) =>
+    apiFetch<{ notifications: NotificationRow[] }>(`/api/notifications?limit=${limit}`),
 
   getMode: () => apiFetch<{ mode: string }>("/api/mode"),
 

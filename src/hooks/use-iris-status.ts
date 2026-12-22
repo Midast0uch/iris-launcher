@@ -10,7 +10,9 @@ interface IRISStatus {
   loading: boolean;
 }
 
-const POLL_INTERVAL = 30_000; // 30s — backend pushes system_status via WS
+const POLL_INTERVAL = 30_000;
+/** What IRIS works on changes often, and the answer is cheap. */
+const LAUNCHER_INTERVAL = 5_000;
 
 export function useIRISStatus(): IRISStatus {
   // Online gating comes from the backend supervisor (or /health in a browser).
@@ -23,8 +25,8 @@ export function useIRISStatus(): IRISStatus {
   const { data: launcher, isLoading: launcherLoading } = useQuery({
     queryKey: ["iris", "launcher", "status"],
     queryFn: () => irisApi.getLauncherStatus(),
-    refetchInterval: POLL_INTERVAL,
-    staleTime: 10_000,
+    refetchInterval: LAUNCHER_INTERVAL,
+    staleTime: 2_000,
     retry: false,
     enabled: isOnline,
   });

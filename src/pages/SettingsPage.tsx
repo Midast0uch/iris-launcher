@@ -1,46 +1,55 @@
-import { useEffect, useState } from "react";
-import { User, Code2, Check } from "lucide-react";
-import { motion } from "framer-motion";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { PageTransition } from "@/components/dashboard/PageTransition";
-import { SectionHeader } from "@/components/dashboard/DashboardPrimitives";
-import { LiquidIcon } from "@/components/dashboard/LiquidIcon";
-import { ThemeToggle } from "@/components/dashboard/ThemeToggle";
+import { HUES } from "@/components/home/stage";
+import { Page, Panel, Pick, Row } from "@/components/home/ui";
 import { useApp, type AppMode } from "@/contexts/AppContext";
+import { useTheme } from "@/contexts/ThemeContext";
+import { useVersion } from "@/hooks/use-version";
 import { irisApi } from "@/lib/iris-api";
-import { useBackendStatus } from "@/hooks/use-backend-status";
+import { TAU, stillMark } from "@/lib/mark/geometry";
+import { ageColor, fitCanvas, paintMark } from "@/lib/mark/paint";
 
-const MODES = [
-  {
-    id: "personal" as const,
-    title: "Personal Mode",
-    icon: User,
-    color: "success" as const,
-    copy: "Standard agent with curated skills. Network access is restricted by default. Ideal for daily use and personal tasks.",
-  },
-  {
-    id: "developer" as const,
-    title: "Developer Mode",
-    icon: Code2,
-    color: "accent" as const,
-    copy: "Full source access, git integration, diff review, and rebuild pipeline.",
-  },
+export const MODES = [
+  { id: "personal" as const, title: "Personal", text: "For every day. Access to the network is limited at first." },
+  { id: "developer" as const, title: "Developer", text: "IRIS may change its own code. You review each change." },
 ];
+
+/** This window in small, in one of the two looks. */
+function Look({ light }: { light: boolean }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current!;
+    const draw = () => {
+      const w = canvas.clientWidth, h = 118, g = w > 0 ? fitCanvas(canvas, w, h) : null;
+      if (!g) return;
+      const box = (x: number, y: number, a: number, b: number) => {
+        g.beginPath(); g.roundRect(x, y, a, b, 7);
+        g.fillStyle = light ? "#fff" : "#0a0e1b"; g.fill();
+        g.strokeStyle = light ? "rgba(20,40,80,.16)" : "rgba(160,190,255,.16)"; g.stroke();
+      };
+      g.fillStyle = light ? "#eef1f4" : "#05060d"; g.fillRect(0, 0, w, h);
+      for (let y = 14; y < h - 6; y += 8) { g.fillStyle = ageColor(HUES, 1 - y / h); g.beginPath(); g.arc(16, y, 1.6, 0, TAU); g.fill(); }
+      box(34, 12, w - 46, 54);
+      box(34, 74, (w - 54) * 0.58, 34);
+      box(42 + (w - 54) * 0.58, 74, (w - 54) * 0.42, 34);
+      g.fillStyle = light ? "#12161d" : "#e9edf6";
+      g.beginPath(); g.roundRect(48, 28, 70, 7, 3); g.fill();
+      g.globalAlpha = 0.4; g.beginPath(); g.roundRect(48, 42, 48, 5, 2); g.fill(); g.globalAlpha = 1;
+      paintMark(g, stillMark(), w - 52, 39, 21, { hues: HUES, edge: light ? 0.7 : 0 });
+    };
+    draw();
+    const seen = new ResizeObserver(draw);
+    seen.observe(canvas);
+    return () => seen.disconnect();
+  }, [light]);
+  return <canvas ref={ref} aria-hidden="true" />;
+}
 
 const SettingsPage = () => {
   const { mode, setMode } = useApp();
-  const { label: statusLabel } = useBackendStatus();
+  const { theme, setTheme } = useTheme();
+  const version = useVersion();
   const [busy, setBusy] = useState<AppMode>(null);
-  const [version, setVersion] = useState("dev build");
-
-  useEffect(() => {
-    let cancelled = false;
-    import("@tauri-apps/api/app")
-      .then((m) => m.getVersion())
-      .then((v) => { if (!cancelled && v) setVersion(v); })
-      .catch(() => { /* outside Tauri: keep "dev build" */ });
-    return () => { cancelled = true; };
-  }, []);
 
   // Backend first: the local mode changes only after the backend accepts it.
   const select = async (next: "personal" | "developer") => {
@@ -50,62 +59,30 @@ const SettingsPage = () => {
       await irisApi.setMode(next);
       setMode(next);
     } catch (e) {
-      toast.error(`Could not switch mode: ${(e as Error).message}`);
+      console.error("[IRIS] mode was not changed:", e);
+      toast.error("IRIS did not answer, so the mode stays as it is. Try again when IRIS runs.");
     } finally {
       setBusy(null);
     }
   };
 
   return (
-    <PageTransition variant="fade">
-      <div className="space-y-8">
-        <SectionHeader title="Settings" description="Mode, appearance and about" />
-
-        <section className="space-y-3">
-          <p className="text-xs font-mono uppercase tracking-[0.18em] text-muted-foreground">Mode</p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-            {MODES.map((m) => {
-              const active = mode === m.id;
-              return (
-                <motion.button
-                  key={m.id}
-                  onClick={() => select(m.id)}
-                  disabled={!!busy}
-                  className={`glass-card rounded-2xl p-6 text-left focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:opacity-60 ${active ? "ring-2 ring-primary/40" : ""}`}
-                  whileHover={{ y: -3, transition: { type: "spring", stiffness: 400, damping: 20 } }}
-                  whileTap={{ scale: 0.98 }}
-                >
-                  <LiquidIcon color={m.color} size="lg" className="mb-4">
-                    <m.icon className="h-6 w-6" />
-                  </LiquidIcon>
-                  <h3 className="text-base font-semibold text-foreground mb-1.5 tracking-tight">{m.title}</h3>
-                  <p className="text-xs text-muted-foreground mb-4 leading-relaxed tracking-wide">{m.copy}</p>
-                  <div className="flex items-center gap-1 text-xs font-mono text-primary">
-                    {active ? (<><Check className="h-3 w-3" /><span>Active</span></>) : busy === m.id ? <span>Switching…</span> : <span>Select</span>}
-                  </div>
-                </motion.button>
-              );
-            })}
-          </div>
-        </section>
-
-        <section className="space-y-3">
-          <p className="text-xs font-mono uppercase tracking-[0.18em] text-muted-foreground">Appearance</p>
-          <div className="glass-card rounded-2xl p-5 flex items-center justify-between">
-            <span className="text-sm text-foreground">Theme (light or dark)</span>
-            <ThemeToggle />
-          </div>
-        </section>
-
-        <section className="space-y-3">
-          <p className="text-xs font-mono uppercase tracking-[0.18em] text-muted-foreground">About</p>
-          <div className="glass-card rounded-2xl p-5 space-y-2 text-sm">
-            <div className="flex justify-between"><span className="text-muted-foreground">Version</span><span className="font-mono text-foreground">{version}</span></div>
-            <div className="flex justify-between"><span className="text-muted-foreground">Backend</span><span className="font-mono text-foreground">{statusLabel}</span></div>
-          </div>
-        </section>
+    <Page title="Settings" lead="The settings of IRIS itself, such as voice and models, are in its dashboard.">
+      <h2>Look of IRIS Home</h2>
+      <div className="ih-looks" role="radiogroup" aria-label="Look">
+        {(["dark", "light"] as const).map((t) => (
+          <button key={t} type="button" role="radio" aria-checked={theme === t} onClick={() => setTheme(t)}>
+            <Look light={t === "light"} /><span>{t === "dark" ? "Dark" : "Light"}</span>
+          </button>
+        ))}
       </div>
-    </PageTransition>
+      <h2>How you use IRIS</h2>
+      <Panel choice label="Mode">
+        {MODES.map((m) => <Pick key={m.id} on={mode === m.id} title={m.title} text={m.text} busy={!!busy} onPick={() => void select(m.id)} />)}
+      </Panel>
+      <h2>About</h2>
+      <Panel><Row title="Version"><code>{version}</code></Row></Panel>
+    </Page>
   );
 };
 

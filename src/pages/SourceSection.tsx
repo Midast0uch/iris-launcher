@@ -1,9 +1,9 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import { useApp } from "@/contexts/AppContext";
-import { SectionTabs } from "@/components/SectionTabs";
-import GitPage from "@/pages/GitPage";
+import { Tabs } from "@/components/home/ui";
+import SourcePage from "@/pages/SourcePage";
 import GitHubPage from "@/pages/GitHubPage";
-import DiffReviewPage from "@/pages/DiffReviewPage";
+import ReviewPage from "@/pages/ReviewPage";
 
 /**
  * IRIS Source: IRIS's OWN code, which the agent may change in Developer mode
@@ -17,17 +17,17 @@ const SourceSection = () => {
 
   return (
     <div>
-      <SectionTabs
+      <Tabs
         tabs={[
           { label: "Source", to: "/source", end: true },
           { label: "GitHub", to: "/source/github" },
-          { label: "Diff Review", to: "/source/diff" },
+          { label: "Review", to: "/source/diff" },
         ]}
       />
       <Routes>
-        <Route index element={<GitPage />} />
+        <Route index element={<SourcePage />} />
         <Route path="github" element={<GitHubPage />} />
-        <Route path="diff" element={<DiffReviewPage />} />
+        <Route path="diff" element={<ReviewPage />} />
         <Route path="*" element={<Navigate to="/source" replace />} />
       </Routes>
     </div>
