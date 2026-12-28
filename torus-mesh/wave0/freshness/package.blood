@@ -1,0 +1,9 @@
+Package {
+    name: "freshness"
+    version: "0.1.0"
+    entry: "freshness.main"
+    ffi: Ffi {
+        symbols: ["CreateFileW","ReadFile","WriteFile","FlushFileBuffers","CloseHandle","GetLastError","BCryptOpenAlgorithmProvider","BCryptCloseAlgorithmProvider","BCryptHash"]
+        windows: Link { libs: ["kernel32","bcrypt"] }
+    }
+}

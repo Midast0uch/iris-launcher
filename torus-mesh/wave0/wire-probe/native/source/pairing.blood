@@ -1,0 +1,359 @@
+namespace wirecheck
+
+// Disposable PC1 test. All buffers are local. No Vault API or network.
+fn be(p: u64,n: u64) -> u64 needs { std.Unsafe } {
+    let v = 0u64
+    for i in 0..n { v = (v << 8) | byte(p+i).to_u64() }
+    v
+}
+
+fn eq_bytes(a: u64,b: u64,n: u64) -> bool needs { std.Unsafe } {
+    for i in 0..n { if byte(a+i) != byte(b+i) { return false } }
+    true
+}
+
+fn copy_buf(src: u64,n: u64,s: u64) -> Buffer needs { Api,std.Unsafe } {
+    assert n > 0 && n < 65536
+    let b = Api.buf(n,s)
+    assert status_code(s) == 0 && b.len == n
+    for i in 0..n { put(b.data+i,byte(src+i)) }
+    b
+}
+
+fn objects(obj: u64,s: u64) -> Buffer needs { Api,std.Unsafe } {
+    let b = Api.buf(12,s)
+    assert status_code(s) == 0 && b.len == 12
+    for i in 0..3 { put(b.data+i,0) }
+    put(b.data+3,1)
+    for i in 0..8 { put(b.data+4+i,((obj >> (8*(7-i))) & 255).to_u8()) }
+    b
+}
+
+@c_fn("local_release")
+pub fn release_local(h: u64) {
+    provide { std.Unsafe } { write(h+88,1) }
+}
+
+// The x64 ABI supplies a pointer to the by-value RustBuffer. Take
+// ownership once. Completion runs on the polling thread outside the callback.
+@c_fn("local_bundle")
+pub fn bundle_local(h: u64,p: u64,cb: u64,ticket: u64,out: u64) {
+    provide { std.Unsafe,Api } {
+        write(out,h+8)
+        write(out+8,Api.release_ptr().raw())
+        write(h+8,read(p))
+        write(h+16,read(p+8))
+        write(h+24,read(p+16))
+        write(h+32,cb)
+        write(h+40,ticket)
+        write(h,1)
+    }
+}
+
+@c_fn("local_history")
+pub fn unexpected_history(h: u64,p: u64,cb: u64,ticket: u64,out: u64) {
+    provide { std.Unsafe,Api } {
+        write(out,h+8)
+        write(out+8,Api.release_ptr().raw())
+        write(h,2)
+    }
+}
+
+// at +0 event, +8 readiness, +16 status, +48 transport, +160 transaction,
+// +256 command table, +272 transport table, +304 transaction future.
+fn ptr_result(f: u64,h: u64) -> u64 needs { Api,std.Unsafe } {
+    defer { Api.free_ptr(f) }
+    for i in 0..128 {
+        Api.poll_ptr(f,Api.wake_ptr().raw(),h)
+        assert Api.wait(read(h),3000) == 0
+        if byte(h+8) == 1 { return Api.end_ptr(f,h+16) }
+    }
+    0
+}
+
+fn data_result(f: u64,h: u64) -> Buffer needs { Api,std.Unsafe } {
+    defer { Api.free_buf(f) }
+    for i in 0..128 {
+        Api.poll_buf(f,Api.wake_ptr().raw(),h)
+        assert Api.wait(read(h),3000) == 0
+        if byte(h+8) == 1 { return Api.end_buf(f,h+16) }
+    }
+    assert false
+    Buffer { cap:0,len:0,data:0 }
+}
+
+fn done(f: u64,h: u64) -> u8 needs { Api,Reply,std.Unsafe } {
+    defer { Api.free_void(f) }
+    let t = h+48
+    for i in 0..128 {
+        Api.poll_void(f,Api.wake_ptr().raw(),h)
+        if read(t) == 2 { return 222 }
+        if read(t) == 1 {
+            write(t,3)
+            Reply.reply(read(t+32),read(t+40),t+48)
+        }
+        if Api.wait(read(h),3000) != 0 { return 223 }
+        if byte(h+8) == 1 {
+            Api.end_void(f,h+16)
+            return status_code(h+16)
+        }
+    }
+    224
+}
+
+fn start_tx(core: u64,h: u64) -> u64 needs { Api,std.Unsafe } {
+    for k in 0..4 { write(h+224+8*k,0) }
+    let f = Api.transaction(Api.clone_core(core,h+16),h+160)
+    write(h+304,f)
+    assert enter(f,h+160)
+    read(h+200)
+}
+
+fn close_tx(h: u64,refuse: bool) -> u8 needs { Api,Reply,std.Unsafe } {
+    let f = read(h+304)
+    Api.drop_ctx(read(h+200),h+16)
+    let result = finish(f,h+160,h+16,refuse)
+    Api.free_void(f)
+    if !dropped(h+160) { return 225 }
+    result
+}
+
+fn who(id: u64,s: u64) -> u64 needs { Api,std.Unsafe } {
+    let user = Api.uuid(lower("00000000-0000-4000-8000-000000000001"),s)
+    let device = Api.device(id,s)
+    let x = Api.client(user,device,lower("example.invalid"),s)
+    assert x != 0 && status_code(s) == 0
+    x
+}
+
+fn room(h: u64) -> u64 needs { Api,std.Unsafe } {
+    Api.id(copy_buf(h+320,36,h+16),h+16)
+}
+
+fn setup(ctx: u64,h: u64,id: u64) -> u64 needs { Api,Reply,std.Unsafe } {
+    let s = h+16
+    let result = done(Api.init_mls(Api.ctx(ctx,s),who(id,s),h+48),h)
+    if result != 0 { return 0 }
+    let key = Api.basic(lower("\x00\x00\x00\x01"),who(id,s),s)
+    if key == 0 || status_code(s) != 0 { return 0 }
+    ptr_result(Api.enroll(Api.ctx(ctx,s),key),h)
+}
+
+fn history_off(core: u64,h: u64) -> bool needs { Api,std.Unsafe } {
+    let f = Api.history(Api.clone_core(core,h+16),room(h))
+    defer { Api.free_bool(f) }
+    for i in 0..128 {
+        Api.poll_bool(f,Api.wake_ptr().raw(),h)
+        if Api.wait(read(h),3000) != 0 { return false }
+        if byte(h+8) == 1 {
+            let value = Api.end_bool(f,h+16)
+            return status_code(h+16) == 0 && value == 0
+        }
+    }
+    false
+}
+
+fn correct_id(x: u64,id: u64,s: u64) -> bool needs { Api,std.Unsafe } {
+    let a = Api.client_bytes(x,s)
+    let b = Api.client_bytes(who(id,s),s)
+    let same = status_code(s) == 0 && a.len > 4 && a.len == b.len && eq_bytes(a.data,b.data,a.len)
+    dispose(move a)
+    dispose(move b)
+    same
+}
+
+fn thumb(p: u64,n: u64,id: u64,s: u64) -> u64 needs { Api,std.Unsafe } {
+    if n < 23 || byte(p) != 1 || !correct_id(be(p+1,8),id,s) || be(p+9,4) != 1 { return 0 }
+    let length = be(p+13,4)
+    if length != 43 || n != 22+length || be(p+17+length,4) != 1 || byte(p+21+length) != 0 { return 0 }
+    p+17
+}
+
+fn member_key(ctx: u64,h: u64,id: u64,dest: u64) -> bool needs { Api,std.Unsafe } {
+    let s = h+16
+    let b = data_result(Api.identity(Api.ctx(ctx,s),room(h),objects(who(id,s),s)),h)
+    defer { dispose(move b) }
+    if status_code(s) != 0 || b.len < 4 || be(b.data,4) != 1 { return false }
+    let p = thumb(b.data+4,b.len-4,id,s)
+    if p == 0 { return false }
+    for i in 0..43 { put(dest+i,byte(p+i)) }
+    true
+}
+
+fn roster(ctx: u64,h: u64) -> bool needs { Api,std.Unsafe } {
+    let s = h+16
+    let b = data_result(Api.members(Api.ctx(ctx,s),room(h)),h)
+    defer { dispose(move b) }
+    if status_code(s) != 0 || b.len != 20 || be(b.data,4) != 2 { return false }
+    let first_id = Api.client_bytes(be(b.data+4,8),s)
+    let one = Api.client_bytes(who(1,s),s)
+    let two = Api.client_bytes(who(2,s),s)
+    let first = if first_id.len == one.len && eq_bytes(first_id.data,one.data,one.len) { 1u64 } else if first_id.len == two.len && eq_bytes(first_id.data,two.data,two.len) { 2u64 } else { 0u64 }
+    dispose(move first_id)
+    dispose(move one)
+    dispose(move two)
+    if status_code(s) != 0 || first == 0 { return false }
+    if !correct_id(be(b.data+12,8),3-first,s) { return false }
+    member_key(ctx,h,1,h+400) && member_key(ctx,h,2,h+448) && !eq_bytes(h+400,h+448,43)
+}
+
+fn ping(ctx: u64,h: u64,peer: u64,next: u64,sender: u64) -> u8 needs { Api,std.Unsafe,std.sys.Host } fails { std.sys.IoError } {
+    let s = h+16
+    let t = next+16
+    let box = data_result(Api.seal(Api.ctx(ctx,s),room(h),copy_buf(h+352+8,36,s)),h)
+    defer { dispose(move box) }
+    if status_code(s) != 0 || box.len < 40 { return 201 }
+    let altered = copy_buf(box.data,box.len,t)
+    put(altered.data+altered.len-1,byte(altered.data+altered.len-1)^1)
+    let bad = data_result(Api.unseal(Api.ctx(peer,t),room(next),move altered),next)
+    let nbad = bad.len
+    let rustcode = byte(t)
+    let detail = read(t+16)
+    if rustcode == 2 && detail == 28 {
+        let note = [0u8;28]
+        for q in 0..28 {
+            let ch = byte(read(t+24)+q)
+            if ch >= 32 && ch <= 126 { note[q] = ch }
+        }
+        std.sys.Stdio.write_out(note[0..28])?
+    }
+    let badtag = status_code(t)
+    std.sys.Stdio.write_out("altered=$badtag bytes=$nbad rust=$rustcode len=$detail\n")?
+    let denied = badtag == 1 && bad.len == 0
+    if bad.data != 0 { dispose(move bad) }
+    if !denied { return 208 }
+    let msg = data_result(Api.unseal(Api.ctx(peer,t),room(next),copy_buf(box.data,box.len,t)),next)
+    defer { dispose(move msg) }
+    if status_code(t) != 0 || msg.len < 52 || be(msg.data,4) != 1 || be(msg.data+4,4) != 32 { return 202 }
+    if !correct_id(be(msg.data+40,8),sender,t) { return 203 }
+    let key = thumb(msg.data+48,msg.len-48,sender,t)
+    if key == 0 || !eq_bytes(key,next+400+(sender-1)*48,43) || eq_bytes(key,next+400+(2-sender)*48,43) { return 204 }
+    if sender == 1 {
+        for i in 0..36 { put(next+360+i,byte(msg.data+4+i)) }
+    } else {
+        if !eq_bytes(msg.data+4,next+360,36) { return 205 }
+        put(next+364,byte(next+364)^1)
+        if eq_bytes(msg.data+4,next+360,36) { return 206 }
+    }
+    let replay = data_result(Api.unseal(Api.ctx(peer,t),room(next),copy_buf(box.data,box.len,t)),next)
+    let rejected = status_code(t) == 1 && replay.len == 0
+    if replay.data != 0 { dispose(move replay) }
+    if !rejected { return 207 }
+    0
+}
+
+fn session(a: u64,b: u64,h: u64,j: u64,pinned: u64) -> u8 needs { Api,Reply,std.Unsafe,std.sys.Host } fails { std.sys.IoError } {
+    let s = h+16
+    let t = j+16
+    let left = start_tx(a,h)
+    let right = start_tx(b,j)
+    let ra = setup(left,h,1)
+    if ra == 0 { return 161 }
+    let rb = setup(right,j,2)
+    if rb == 0 { return 162 }
+    if done(Api.create_group(Api.ctx(left,s),room(h),ra,lower("\x00")),h) != 0 { return 163 }
+    if done(Api.create_group(Api.ctx(right,t),room(j),Api.ref_copy(rb,t),lower("\x00")),j) != 0 { return 164 }
+    if !member_key(left,h,1,h+496) || !member_key(right,j,2,j+496) { return 165 }
+    let kp = ptr_result(Api.make_package(Api.ctx(right,t),rb,lower("\x00")),j)
+    if status_code(t) != 0 || kp == 0 { return 166 }
+    let wire = Api.serialized(kp,t)
+    if status_code(t) != 0 || wire.len < 64 { return 167 }
+    if close_tx(j,false) != 0 || close_tx(h,false) != 0 { return 168 }
+
+    let imported = Api.incoming(move wire,s)
+    if status_code(s) != 0 || imported == 0 { return 169 }
+    let admin = start_tx(a,h)
+    let result = done(Api.invite(Api.ctx(admin,s),room(h),objects(imported,s)),h)
+    if result != 0 || read(h+48) != 3 { return 170 }
+    let bundle = Buffer { cap:read(h+56),len:read(h+64),data:read(h+72) }
+    defer { dispose(move bundle) }
+    if bundle.len < 10 || byte(bundle.data) != 1 { return 171 }
+    let welcome = be(bundle.data+1,8)
+    if !roster(admin,h) || !eq_bytes(h+400,h+496,43) || !eq_bytes(h+448,j+496,43) { return 172 }
+    let trusted = if pinned == 0 { j+496 } else { pinned }
+    if !eq_bytes(h+448,trusted,43) {
+        Api.drop_welcome(welcome,s)
+        if status_code(s) != 0 || close_tx(h,true) != 5 { return 184 }
+        let check = start_tx(a,h)
+        let ids = data_result(Api.members(Api.ctx(check,s),room(h)),h)
+        let empty = status_code(s) == 0 && ids.len == 12 && be(ids.data,4) == 1 && correct_id(be(ids.data+4,8),1,s)
+        dispose(move ids)
+        if !empty || !member_key(check,h,1,h+400) || !eq_bytes(h+400,h+496,43) || close_tx(h,false) != 0 || !history_off(a,h) { return 185 }
+        if pinned == 0 { return 186 }
+        std.sys.Stdio.write_out("same ID wrong key refused, no Welcome released, rollback verified\n")?
+        return 0
+    }
+    if pinned != 0 { return 187 }
+    if close_tx(h,false) != 0 || !history_off(a,h) { return 173 }
+    std.sys.Stdio.write_out("two pinned keys, no history\n")?
+    let packet = Api.welcome(welcome,s)
+    if status_code(s) != 0 || packet.len < 64 { return 174 }
+    let received = Api.welcome_from(move packet,t)
+    if status_code(t) != 0 || received == 0 { return 175 }
+    let guest = start_tx(b,j)
+    let joined = ptr_result(Api.join_group(Api.ctx(guest,t),received),j)
+    if status_code(t) != 0 || joined == 0 { return 176 }
+    let name = Api.id_bytes(joined,t)
+    if status_code(t) != 0 || name.len != 36 || !eq_bytes(name.data,h+320,36) { return 177 }
+    for i in 0..36 { put(j+320+i,byte(name.data+i)) }
+    dispose(move name)
+    if !roster(guest,j) || !eq_bytes(h+400,j+400,43) || !eq_bytes(h+448,j+448,43) { return 178 }
+    if close_tx(j,false) != 0 || !history_off(b,j) { return 179 }
+    std.sys.Stdio.write_out("Welcome and roster agree\n")?
+    let x = start_tx(a,h)
+    let y = start_tx(b,j)
+    if Api.random(0,h+364,32,2) != 0 { return 180 }
+    put(h+363,32)
+    let request = ping(x,h,y,j,1)?
+    if request != 0 { return request }
+    let response = ping(y,j,x,h,2)?
+    if response != 0 { return response }
+    if close_tx(h,false) != 0 || close_tx(j,false) != 0 { return 181 }
+    std.sys.Stdio.write_out("challenge OK, tamper and replay denied\n")?
+    0
+}
+
+fn trial_pairing() -> u8 needs { Api,Reply,std.Unsafe,std.sys.Host } fails { std.sys.IoError } {
+    let h = Api.alloc(64,2560)
+    if h == 0 { return 155 }
+    write(h+256,Api.begin_ptr().raw())
+    write(h+264,Api.drop_command_ptr().raw())
+    Api.install(h+256)
+    write(h+272,Api.bundle_ptr().raw())
+    write(h+280,Api.history_ptr().raw())
+    write(h+288,Api.release_ptr().raw())
+    Api.transport(h+272)
+    let pass = roundtrip_pair(h,0)?
+    if pass != 0 { return pass }
+    roundtrip_pair(h+1280,h+640+496)?
+}
+
+fn roundtrip_pair(h: u64,pinned: u64) -> u8 needs { Api,Reply,std.Unsafe,std.sys.Host } fails { std.sys.IoError } {
+    let j = h+640
+    for base in [h,j] {
+        for offset in [0u64,160u64,176u64,184u64,192u64] {
+            let e = Api.event(0,0,0,0)
+            if e == 0 { return 156 }
+            write(base+offset,e)
+        }
+        put(base+323,32)
+        if Api.random(0,base+324,32,2) != 0 { return 157 }
+    }
+    let da = ptr_result(Api.memory(),h)
+    let db = ptr_result(Api.memory(),j)
+    if status_code(h+16) != 0 || status_code(j+16) != 0 || da == 0 || db == 0 { return 159 }
+    let a = Api.core(da,h+16)
+    let b = Api.core(db,j+16)
+    if status_code(h+16) != 0 || status_code(j+16) != 0 || a == 0 || b == 0 { return 158 }
+    let result = session(a,b,h,j,pinned)?
+    Api.free_core(a,h+16)
+    Api.free_core(b,j+16)
+    if result != 0 { return result }
+    for base in [h,j] {
+        if read(base+136) != 1 { return 182 }
+        for offset in [0u64,160u64,176u64,184u64,192u64] {
+            if Api.close(read(base+offset)) == 0 { return 183 }
+        }
+    }
+    0
+}

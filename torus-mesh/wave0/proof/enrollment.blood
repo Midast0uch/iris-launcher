@@ -1,0 +1,47 @@
+namespace vault
+
+// CT-28 disposable only. The private observer pipe ends at the restricted
+// verifier, never the desktop helper. This fixture grants no permissions.
+fn exact_evidence(p: u64,session: [u8],nonce: [u8],interactive: bool) -> bool needs { std.Unsafe } {
+    if b8(p+150) != (if interactive { 1u8 } else { 0u8 }) { return false }
+    for i in 0..32 {
+        if b8(p+i) != session[i] || b8(p+32+i) != nonce[i] { return false }
+    }
+    let distinct = false
+    for i in 0..86 {
+        let v = b8(p+64+i)
+        if !((v >= 65 && v <= 90) || (v >= 97 && v <= 122) || (v >= 48 && v <= 57) || v == 45 || v == 95) { return false }
+        if i < 43 && v != b8(p+107+i) { distinct = true }
+    }
+    distinct
+}
+
+fn evidence(hash: u64,rx: u64,tx: u64,interactive: bool,mut ticket: [u8]) -> u8 needs { Win,Auth,Sign,std.Unsafe,std.sys.Host } {
+    let block = Win.alloc(64,256)
+    if block == 0 { return 141 }
+    defer { let _ = Win.release(block) }
+    let nonce = [0u8;32]
+    if Sign.random(0,mut nonce[0..32],32,2) != 0 { return 142 }
+    let session = [0u8;32]
+    for i in 0..32 { session[i] = ticket[i] }
+    copy_in(block,session[0..32])
+    copy_in(block+32,nonce[0..32])
+    if !transfer(tx,block,32,true) || !transfer(tx,block+32,32,true) { return 143 }
+    let _ = Win.close(tx)
+    if !transfer(rx,block,151,false) { return 144 }
+    let _ = Win.close(rx)
+    if !exact_evidence(block,session[0..32],nonce[0..32],interactive) { return 145 }
+    session[0] = session[0]^1
+    if exact_evidence(block,session[0..32],nonce[0..32],interactive) { return 146 }
+    session[0] = session[0]^1
+    nonce[0] = nonce[0]^1
+    if exact_evidence(block,session[0..32],nonce[0..32],interactive) { return 147 }
+    nonce[0] = nonce[0]^1
+    if exact_evidence(block,session[0..32],nonce[0..32],!interactive) { return 148 }
+    let record = std.bytes.Bytes.new()
+    record.push_bytes("Torus/W0/one-use/fixture/A1/B2/suite0001/no-chat/no-admin/rev1")
+    for i in 0..151 { record.push_byte(b8(block+i)) }
+    if !digest(hash,record.view_of(),mut ticket) { return 149 }
+    if !interactive { return 0 }
+    ceremony_bound("bound",ticket)
+}

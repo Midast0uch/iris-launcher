@@ -1,0 +1,83 @@
+namespace wirecheck
+
+// Retention experiment. Only synthetic device databases freshly made here.
+fn only_credential(core: u64,h: u64) -> u64 needs { Api,std.Unsafe } {
+    let b = data_result(Api.credentials(Api.clone_core(core,h+16)),h)
+    defer { dispose(move b) }
+    if status_code(h+16) != 0 || b.len != 12 || be(b.data,4) != 1 { return 0 }
+    be(b.data+4,8)
+}
+
+fn read_key(core: u64,h: u64,p: u64) -> bool needs { Api,std.Unsafe } {
+    let s = h+16
+    let k = only_credential(core,h)
+    if k == 0 { return false }
+    let b = data_result(Api.public_key(Api.clone_core(core,s),k),h)
+    defer { dispose(move b) }
+    if status_code(s) != 0 || b.len != 36 || be(b.data,4) != 32 { return false }
+    for i in 0..32 { put(p+i,byte(b.data+4+i)) }
+    true
+}
+
+fn absent(core: u64,h: u64) -> bool needs { Api,std.Unsafe } {
+    let f = Api.exists(Api.clone_core(core,h+16),room(h))
+    defer { Api.free_bool(f) }
+    for i in 0..128 {
+        Api.poll_bool(f,Api.wake_ptr().raw(),h)
+        if Api.wait(read(h),3000) != 0 { return false }
+        if byte(h+8) == 1 {
+            let found = Api.end_bool(f,h+16)
+            return status_code(h+16) == 0 && found == 0
+        }
+    }
+    false
+}
+
+// Save the credential and prove both rooms are gone. This fixture has
+// no other key packages. Do not call a bulk removal on a live device.
+fn wipe_pair(core: u64,h: u64,guest: bool) -> u8 needs { Api,Reply,std.Unsafe } {
+    let s = h+16
+    if !read_key(core,h,h+584) { return 210 }
+    let k = only_credential(core,h)
+    if k == 0 { return 211 }
+    let ctx = start_tx(core,h)
+    if done(Api.wipe(Api.ctx(ctx,s),room(h)),h) != 0 { return 212 }
+    if guest {
+        let solo = Api.id(copy_buf(h+544,36,s),s)
+        if done(Api.wipe(Api.ctx(ctx,s),solo),h) != 0 { return 213 }
+    }
+    Api.clear_packages(Api.ctx(ctx,s),k,s)
+    if status_code(s) != 0 || close_tx(h,false) != 0 { return 214 }
+    if !absent(core,h) { return 215 }
+    0
+}
+
+fn check_retained(db: u64,h: u64,id: u64) -> u8 needs { Api,Reply,std.Unsafe } {
+    let s = h+16
+    if status_code(s) != 0 || db == 0 { return 216 }
+    let core = Api.core(db,s)
+    if status_code(s) != 0 || core == 0 { return 217 }
+    defer { Api.free_core(core,s) }
+    let ctx = start_tx(core,h)
+    if done(Api.init_mls(Api.ctx(ctx,s),who(id,s),h+48),h) != 0 { return 218 }
+    let spare = data_result(Api.packages(Api.ctx(ctx,s)),h)
+    let clean = status_code(s) == 0 && spare.len == 4 && be(spare.data,4) == 0
+    dispose(move spare)
+    if !clean || close_tx(h,false) != 0 { return 219 }
+    if !absent(core,h) { return 220 }
+    if id == 2 {
+        for i in 0..36 { put(h+320+i,byte(h+544+i)) }
+        if !absent(core,h) { return 221 }
+    }
+    if !read_key(core,h,h+400) || !eq_bytes(h+400,h+584,32) { return 226 }
+    let ref = only_credential(core,h)
+    if ref == 0 { return 227 }
+    let next = start_tx(core,h)
+    let kp = ptr_result(Api.make_package(Api.ctx(next,s),ref,lower("\x00")),h)
+    if status_code(s) != 0 || kp == 0 { return 228 }
+    let wire = Api.serialized(kp,s)
+    let ok = status_code(s) == 0 && wire.len > 64
+    dispose(move wire)
+    if !ok || close_tx(h,true) != 5 { return 229 }
+    0
+}

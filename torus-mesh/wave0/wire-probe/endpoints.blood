@@ -1,0 +1,249 @@
+namespace wirecheck
+
+// Disposable CT-30 fixture. All traffic uses two inherited, bounded pipes.
+// The pin handoff simulates a prior trusted comparison. It grants no authority.
+fn pipe_exact(send: bool,p: u64,n: u64) -> bool needs { Api } {
+    if n == 0 || n > 8192 { return false }
+    let h = Api.std_handle(if send { -11 } else { -10 })
+    let at = 0u64
+    while at < n {
+        let got = 0u32
+        let ok = if send { Api.pipe_write(h,p+at,(n-at).to_u32(),mut got,0) } else { Api.pipe_read(h,p+at,(n-at).to_u32(),mut got,0) }
+        if ok == 0 || got == 0 || got.to_u64() > n-at { return false }
+        at = at+got.to_u64()
+    }
+    true
+}
+
+fn send_vec(move b: Buffer) -> bool needs { Api,std.Unsafe } {
+    let valid = b.len > 4 && b.len <= 8192 && be(b.data,4) == b.len-4 && pipe_exact(true,b.data,b.len)
+    dispose(move b)
+    valid
+}
+
+fn receive_vec(h: u64) -> Buffer needs { Api,std.Unsafe } {
+    let p = h+608
+    assert pipe_exact(false,p,4)
+    let n = be(p,4)
+    assert n > 0 && n <= 8188
+    let b = Api.buf(n+4,h+16)
+    assert status_code(h+16) == 0 && b.len == n+4
+    for i in 0..4 { put(b.data+i,byte(p+i)) }
+    assert pipe_exact(false,b.data+4,n)
+    b
+}
+
+fn sponsor_join(core: u64,h: u64,expected: u64,negative: bool) -> u8 needs { Api,Reply,std.Unsafe } {
+    let s = h+16
+    let imported = Api.incoming(receive_vec(h),s)
+    if status_code(s) != 0 || imported == 0 { return 31 }
+    let ctx = start_tx(core,h)
+    let result = done(Api.invite(Api.ctx(ctx,s),room(h),objects(imported,s)),h)
+    if result != 0 || read(h+48) != 3 { return 32 }
+    let bundle = Buffer { cap:read(h+56),len:read(h+64),data:read(h+72) }
+    defer { dispose(move bundle) }
+    if bundle.len < 10 || byte(bundle.data) != 1 { return 33 }
+    let w = be(bundle.data+1,8)
+    if !roster(ctx,h) || !eq_bytes(h+400,h+496,43) { return 34 }
+    if !eq_bytes(h+448,expected,43) {
+        Api.drop_welcome(w,s)
+        if status_code(s) != 0 || close_tx(h,true) != 5 || !negative { return 35 }
+        let check = start_tx(core,h)
+        let ids = data_result(Api.members(Api.ctx(check,s),room(h)),h)
+        let alone = status_code(s) == 0 && ids.len == 12 && be(ids.data,4) == 1 && correct_id(be(ids.data+4,8),1,s)
+        dispose(move ids)
+        if !alone || close_tx(h,false) != 0 || !history_off(core,h) { return 36 }
+        put(h+600,1)
+        if !pipe_exact(true,h+600,1) { return 37 }
+        return 0
+    }
+    if negative || close_tx(h,false) != 0 || !history_off(core,h) { return 38 }
+    let welcome = Api.welcome(w,s)
+    if status_code(s) != 0 || !send_vec(move welcome) { return 39 }
+    0
+}
+
+fn candidate_join(core: u64,h: u64,expected: u64) -> u8 needs { Api,Reply,std.Unsafe } {
+    let s = h+16
+    let welcome = Api.welcome_from(receive_vec(h),s)
+    if status_code(s) != 0 || welcome == 0 { return 40 }
+    let ctx = start_tx(core,h)
+    let joined = ptr_result(Api.join_group(Api.ctx(ctx,s),welcome),h)
+    if status_code(s) != 0 || joined == 0 { return 41 }
+    let name = Api.id_bytes(joined,s)
+    if status_code(s) != 0 || name.len != 36 || !eq_bytes(name.data,h+320,36) { return 42 }
+    dispose(move name)
+    if !roster(ctx,h) || !eq_bytes(h+400,expected,43) || !eq_bytes(h+448,h+496,43) { return 43 }
+    if close_tx(h,false) != 0 || !history_off(core,h) { return 44 }
+    0
+}
+
+fn send_proof(core: u64,h: u64) -> bool needs { Api,Reply,std.Unsafe } {
+    let ctx = start_tx(core,h)
+    let s = h+16
+    let b = data_result(Api.seal(Api.ctx(ctx,s),room(h),copy_buf(h+360,36,s)),h)
+    if status_code(s) != 0 || close_tx(h,false) != 0 { return false }
+    send_vec(move b)
+}
+
+fn verify_proof(core: u64,h: u64,sender: u64) -> u8 needs { Api,Reply,std.Unsafe } {
+    let s = h+16
+    let b = receive_vec(h)
+    defer { dispose(move b) }
+    if b.len < 40 { return 45 }
+    let before = start_tx(core,h)
+    let damaged = copy_buf(b.data,b.len,s)
+    put(damaged.data+b.len-1,byte(damaged.data+b.len-1)^1)
+    let bad = data_result(Api.unseal(Api.ctx(before,s),room(h),move damaged),h)
+    let refused = status_code(s) == 1 && bad.len == 0
+    if bad.data != 0 { dispose(move bad) }
+    if !refused || close_tx(h,true) != 5 { return 46 }
+    let ctx = start_tx(core,h)
+    let msg = data_result(Api.unseal(Api.ctx(ctx,s),room(h),copy_buf(b.data,b.len,s)),h)
+    defer { dispose(move msg) }
+    if status_code(s) != 0 || msg.len < 52 || be(msg.data,4) != 1 || be(msg.data+4,4) != 32 { return 47 }
+    if !correct_id(be(msg.data+40,8),sender,s) { return 48 }
+    let key = thumb(msg.data+48,msg.len-48,sender,s)
+    if key == 0 || !eq_bytes(key,h+400+(sender-1)*48,43) { return 49 }
+    if sender == 1 {
+        for i in 0..36 { put(h+360+i,byte(msg.data+4+i)) }
+    } else if !eq_bytes(msg.data+4,h+360,36) {
+        if close_tx(h,true) != 5 { return 50 }
+        for i in 0..36 { put(h+360+i,0) }
+        return 51
+    }
+    if close_tx(h,false) != 0 { return 52 }
+    let replay_ctx = start_tx(core,h)
+    let replay = data_result(Api.unseal(Api.ctx(replay_ctx,s),room(h),copy_buf(b.data,b.len,s)),h)
+    let denied = status_code(s) == 1 && replay.len == 0
+    if replay.data != 0 { dispose(move replay) }
+    if !denied || close_tx(h,true) != 5 { return 53 }
+    0
+}
+
+// Each iteration owns a fresh store. 0 success, 1 same ID substituted,
+// 2 authenticated wrong answer, 3 independent new attempt after refusal.
+fn attempt(core: u64,h: u64,sponsor: bool,mode: u64) -> u8 needs { Api,Reply,std.Unsafe } {
+    let s = h+16
+    let id = if sponsor { 1u64 } else { 2u64 }
+    let ctx = start_tx(core,h)
+    let r = setup(ctx,h,id)
+    if r == 0 { return 54 }
+    if done(Api.create_group(Api.ctx(ctx,s),room(h),Api.ref_copy(r,s),lower("\x00")),h) != 0 { return 55 }
+    if !member_key(ctx,h,id,h+496) { return 56 }
+    let pin = h+544
+    if !pipe_exact(true,h+496,43) || !pipe_exact(false,pin,43) { return 57 }
+    if sponsor {
+        Api.ref_free(r,s)
+        if status_code(s) != 0 || close_tx(h,false) != 0 || !pipe_exact(true,h+320,36) { return 58 }
+        if mode == 0 {
+            let check = check_fixture(h,sponsor)
+            if check != 0 { return check }
+        }
+        if mode >= 4 && mode <= 6 {
+            let decision = compare_screens(h,true,mode)
+            if decision != 0 || mode == 4 { return decision }
+        }
+        let expected = if mode == 1 { pin-640 } else { pin }
+        let joined = sponsor_join(core,h,expected,mode == 1)
+        if joined != 0 || mode == 1 { return joined }
+        put(h+363,32)
+        if (mode < 6 && Api.random(0,h+364,32,2) != 0) || !send_proof(core,h) { return 59 }
+        let response = verify_proof(core,h,2)
+        if mode == 2 {
+            if response != 51 { return 60 }
+            return 0
+        }
+        if response != 0 { return response }
+    } else {
+        let kp = ptr_result(Api.make_package(Api.ctx(ctx,s),r,lower("\x00")),h)
+        if status_code(s) != 0 || kp == 0 { return 61 }
+        let wire = Api.serialized(kp,s)
+        if status_code(s) != 0 || close_tx(h,false) != 0 || !pipe_exact(false,h+320,36) { return 62 }
+        if mode == 0 {
+            let check = check_fixture(h,sponsor)
+            if check != 0 { return check }
+        }
+        if mode >= 4 && mode <= 6 {
+            let decision = compare_screens(h,false,mode)
+            if decision != 0 || mode == 4 { dispose(move wire); return decision }
+        }
+        if !send_vec(move wire) { return 62 }
+        if mode == 1 {
+            if !pipe_exact(false,h+600,1) || byte(h+600) != 1 { return 63 }
+            return 0
+        }
+        let joined = candidate_join(core,h,pin)
+        if joined != 0 { return joined }
+        let request = verify_proof(core,h,1)
+        if request != 0 { return request }
+        if mode == 2 { put(h+364,byte(h+364)^1) }
+        if !send_proof(core,h) { return 64 }
+    }
+    0
+}
+
+fn endpoints(sponsor: bool,interactive: bool,linked: bool,rx: u64,tx: u64) -> u8 needs { Api,Reply,std.Unsafe } {
+    let base = Api.alloc(64,2560)
+    if base == 0 { return 65 }
+    write(base+256,Api.begin_ptr().raw())
+    write(base+264,Api.drop_command_ptr().raw())
+    Api.install(base+256)
+    write(base+272,Api.bundle_ptr().raw())
+    write(base+280,Api.history_ptr().raw())
+    write(base+288,Api.release_ptr().raw())
+    Api.transport(base+272)
+    let ver = Api.version(base+16)
+    let pinned = status_code(base+16) == 0 && matches(ver,"12.0.0")
+    dispose(move ver)
+    if !pinned { return 66 }
+    let count = if linked { 1u64 } else if interactive { 2u64 } else { 4u64 }
+    for i in 0..count {
+        let h = base+640*i
+        for offset in [0u64,160u64,176u64,184u64,192u64] {
+            let e = Api.event(0,0,0,0)
+            if e == 0 { return 67 }
+            write(h+offset,e)
+        }
+        put(h+323,32)
+        if Api.random(0,h+324,32,2) != 0 { return 68 }
+        if linked && sponsor {
+            let got = 0u32
+            if Api.pipe_read(rx,h+324,32,mut got,0) == 0 || got != 32 { return 85 }
+            if Api.pipe_read(rx,h+364,32,mut got,0) == 0 || got != 32 { return 86 }
+            let _ = Api.close(rx)
+        }
+        let db = ptr_result(Api.memory(),h)
+        if status_code(h+16) != 0 || db == 0 { return 69 }
+        let core = Api.core(db,h+16)
+        if status_code(h+16) != 0 || core == 0 { return 70 }
+        let result = attempt(core,h,sponsor,if linked { if interactive { 6u64 } else { 7u64 } } else if interactive { i+4 } else { i })
+        Api.free_core(core,h+16)
+        if result != 0 { return result }
+        if status_code(h+16) != 0 || read(h+136) != 1 { return 71 }
+        if linked && sponsor {
+            // Only the verified public transcript can return to the Vault.
+            let out = Api.alloc(64,151)
+            if out == 0 { return 87 }
+            defer { let _ = Api.release(out) }
+            for k in 0..32 {
+                put(out+k,byte(h+324+k))
+                put(out+32+k,byte(h+364+k))
+            }
+            for k in 0..43 {
+                put(out+64+k,byte(h+400+k))
+                put(out+107+k,byte(h+448+k))
+            }
+            put(out+150,if interactive { 1 } else { 0 })
+            let sent = 0u32
+            if Api.pipe_write(tx,out,151,mut sent,0) == 0 || sent != 151 { return 88 }
+            let _ = Api.close(tx)
+        }
+        if i != 0 && eq_bytes(h+320,h-640+320,36) { return 72 }
+        for j in 0..36 { put(h+360+j,0) }
+        for offset in [0u64,160u64,176u64,184u64,192u64] {
+            if Api.close(read(h+offset)) == 0 { return 73 }
+        }
+    }
+    0
+}

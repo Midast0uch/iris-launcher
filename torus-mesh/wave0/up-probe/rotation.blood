@@ -1,0 +1,72 @@
+namespace wirecheck
+
+fn simple_commit(b: Buffer,s: u64) -> u64 needs { Api,std.Unsafe } {
+    if b.len < 18 { return 0 }
+    if byte(b.data) == 1 { Api.drop_welcome(be(b.data+1,8),s); return 0 }
+    let n = be(b.data+1,4)
+    if byte(b.data) != 0 || n == 0 || n > 8188 || b.len < n+18 { return 0 }
+    let info = b.data+5+n
+    if be(info,4) != 1 || be(info+4,4) != 1 || be(info+8,4)+n+18 != b.len || byte(b.data+b.len-1) != 0 { return 0 }
+    n
+}
+
+fn at_epoch(ctx: u64,h: u64,expected: u64) -> bool needs { Api,std.Unsafe } {
+    let n = ptr_result(Api.epoch(Api.ctx(ctx,h+16),room(h)),h)
+    status_code(h+16) == 0 && n == expected
+}
+
+// CT-31, peer transport only. The out-of-band pin is a synthetic fixture.
+// No key grants, chat history, network connections or account credentials.
+fn rotate_sponsor(core: u64,h: u64) -> u8 needs { Api,Reply,std.Unsafe } {
+    let s = h+16
+    let prepare = start_tx(core,h)
+    let key = Api.basic(lower("\x00\x00\x00\x01"),who(1,s),s)
+    if key == 0 || status_code(s) != 0 { return 130 }
+    let target = ptr_result(Api.enroll(Api.ctx(prepare,s),key),h)
+    if target == 0 || status_code(s) != 0 { return 131 }
+    let previous = byte(h+324)
+    put(h+324,previous^1)
+    if done(Api.create_group(Api.ctx(prepare,s),room(h),Api.ref_copy(target,s),lower("\x00")),h) != 0 { return 132 }
+    let pin = h+496
+    if !member_key(prepare,h,1,pin) || eq_bytes(pin,h+400,43) || eq_bytes(pin,h+448,43) { return 133 }
+    put(h+324,previous)
+    if close_tx(h,false) != 0 || !pipe_exact(true,pin,43) { return 134 }
+
+    // The previous callback's owned buffer has been consumed by sponsor_join.
+    if read(h+48) != 3 { return 135 }
+    for i in 0..6 { write(h+48+8*i,0) }
+    let change = start_tx(core,h)
+    if !at_epoch(change,h,1) { return 129 }
+    if done(Api.rotate(Api.ctx(change,s),room(h),target),h) != 0 || read(h+48) != 3 { return 136 }
+    let b = Buffer { cap:read(h+56),len:read(h+64),data:read(h+72) }
+    defer { dispose(move b) }
+    let n = simple_commit(b,s)
+    if n == 0 { return 137 }
+    if !at_epoch(change,h,2) || !roster(change,h) || !eq_bytes(h+400,pin,43) || !eq_bytes(h+448,h+544,43) { return 141 }
+    if close_tx(h,false) != 0 || !history_off(core,h) { return 142 }
+    let verify = start_tx(core,h)
+    if !at_epoch(verify,h,2) || !roster(verify,h) || !eq_bytes(h+400,pin,43) || !eq_bytes(h+448,h+544,43) { return 143 }
+    if close_tx(h,false) != 0 || !pipe_exact(true,b.data+1,4+n) { return 144 }
+    if Api.random(0,h+364,32,2) != 0 || !send_proof(core,h) { return 145 }
+    verify_proof(core,h,2)
+}
+
+fn follow_rotation(core: u64,h: u64) -> u8 needs { Api,Reply,std.Unsafe } {
+    let pin = h+544
+    if !pipe_exact(false,pin,43) || eq_bytes(pin,h+400,43) || eq_bytes(pin,h+448,43) { return 146 }
+    let packet = receive_vec(h)
+    let s = h+16
+    let change = start_tx(core,h)
+    if !at_epoch(change,h,1) { return 129 }
+    let event = data_result(Api.unseal(Api.ctx(change,s),room(h),move packet),h)
+    defer { dispose(move event) }
+    if status_code(s) != 0 || event.len < 36 || be(event.data,4) != 1 || be(event.data+4,4) != 1 || be(event.data+8,4) != 2 || byte(event.data+12) != 1 { return 147 }
+    let signer = thumb(event.data+13,event.len-13,1,s)
+    if signer == 0 || !eq_bytes(signer,h+400,43) { return 148 }
+    if !at_epoch(change,h,2) || !roster(change,h) || !eq_bytes(h+400,pin,43) || !eq_bytes(h+448,h+496,43) { return 149 }
+    if close_tx(h,false) != 0 || !history_off(core,h) { return 150 }
+    let result = verify_proof(core,h,1)
+    if result != 0 { return result }
+    if !send_proof(core,h) { return 151 }
+    0
+}

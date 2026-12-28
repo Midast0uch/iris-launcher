@@ -1,0 +1,154 @@
+namespace mac_witness
+
+// CT-50 Mac lab. No IPC, network, persona credentials or recovery release.
+// Only two fixed synthetic candidates. A device credential is not a grant.
+extern service Fault {
+    fn stop(status: i32) = "_exit"
+}
+
+fn as_hex(bytes: [u8]) -> str {
+    let s: str = ""
+    std.enc.push_hex(mut s,bytes,bytes.len)
+    s
+}
+
+fn canonical_hex(s: str,mut bytes: [u8]) -> bool {
+    if s.len != bytes.len*2 { return false }
+    let count = std.enc.hex_decode(s,mut bytes) catch { std.Malformed { at } => 0 }
+    count == bytes.len && as_hex(bytes) == s
+}
+
+// Each signed slot binds the protocol, scope, device incarnation, authority,
+// predecessor chain and phase. Reads have a distinct 16-byte challenge.
+fn decision(identity: str,g: u64,phase: str,mut digest: [u8]) -> bool needs { Apple } {
+    if g > 2 { return false }
+    let chain = if g == 0 { "genesis" } else if g == 1 { "0>1:alpha:A" } else { "0>1:alpha:A/1>2:beta:B" }
+    let frame: [u8] = "TRS50M01:lab:authority1:$identity:$chain:$phase"
+    sha256(frame,mut digest)
+}
+
+// Unsigned header 8 + 32 + 65. Each slot holds DER length, DER, zero pad.
+fn check_slot(pin: [u8],digest: [u8],slot: [u8]) -> bool needs { Apple,std.Unsafe } {
+    if slot.len != 73 { return false }
+    let n = slot[0].to_u64()
+    if n < 8 || n > 72 { return false }
+    for j in (1+n)..73 { if slot[j] != 0 { return false } }
+    verify(pin,digest,slot[1..1+n])
+}
+
+fn make_slot(id: [u8],digest: [u8],mut slot: [u8]) -> bool needs { Apple,std.Unsafe } {
+    let n = sign(id[0..32],id[32..97],digest,mut slot[1..73])
+    if n < 8 || n > 72 { return false }
+    slot[0] = n.to_u8()
+    check_slot(id[32..97],digest,slot)
+}
+
+fn initialize(fd: i32) -> u8 needs { std.sys.Host,LedgerOS,Apple,std.Unsafe } fails { std.sys.IoError } {
+    let header = [0u8;178]
+    let magic: [u8] = "TRS50M01"
+    for i in 0..8 { header[i] = magic[i] }
+    if !random(mut header[8..40]) { return 21 }
+    let pin = [0u8;65]
+    if !enroll(header[8..40],mut pin[0..65]) { return 22 }
+    for i in 0..65 { header[i+40] = pin[i] }
+    let identity = as_hex(header[8..105])
+    let digest = [0u8;32]
+    let slot = [0u8;73]
+    if !decision(identity,0,"start",mut digest[0..32]) ||
+        !make_slot(header[8..105],digest[0..32],mut slot[0..73]) {
+        if !dispose(header[8..40],pin[0..65]) { return 26 }
+        return 23
+    }
+    for i in 0..73 { header[i+105] = slot[i] }
+    if !append_ledger(fd,header[0..178]) {
+        if !dispose(header[8..40],pin[0..65]) { return 26 }
+        return 24
+    }
+    std.sys.Stdio.write_out("$identity\n")?
+    0
+}
+
+fn act(fd: i32,op: str,identity: str,arg: str) -> u8 needs { std.sys.Host,Fault,LedgerOS,Apple,std.Unsafe } fails { std.sys.IoError } {
+    let data = [0u8;1024]
+    let size = read_ledger(fd,mut data[0..1024])
+    if size < 178 || size > 470 || (size-178)%73 != 0 { return 34 }
+    let magic: [u8] = "TRS50M01"
+    for i in 0..8 { if data[i] != magic[i] { return 35 } }
+    if as_hex(data[8..105]) != identity { return 36 }
+    let steps = (size.to_u64()-178)/73
+    let digest = [0u8;32]
+    for i in 0..(steps+1) {
+        let phase = if i == 0 { "start" } else if i%2 == 1 { "reserve" } else { "final" }
+        let at = 105+73*i
+        if !decision(identity,(i+1)/2,phase,mut digest[0..32]) ||
+            !check_slot(data[40..105],digest[0..32],data[at..at+73]) { return 38 }
+    }
+    if op == "dispose-lab" {
+        if !dispose(data[8..40],data[40..105]) { return 26 }
+        return 0
+    }
+    let current = steps/2
+    let pending = steps%2 == 1
+    let slot = [0u8;73]
+    if op == "read" {
+        if pending { return 63 }
+        if current == 0 { return 44 }
+        let nonce = [0u8;16]
+        if !canonical_hex(arg,mut nonce[0..16]) { return 45 }
+        if !decision(identity,current,arg,mut digest[0..32]) ||
+            !make_slot(data[8..105],digest[0..32],mut slot[0..73]) { return 47 }
+        let reply = as_hex(slot[1..1+slot[0].to_u64()])
+        std.sys.Stdio.write_out("$reply\n")?
+        return 0
+    }
+    let wanted = if op == "reserve1" || op == "first" { 1u64 } else { 2u64 }
+    if (wanted == 1 && arg != "alpha-A") || (wanted == 2 && arg != "beta-B") { return 41 }
+    let reserve = op == "reserve1" || op == "reserve2"
+    if wanted <= current { return 42 }
+    if wanted != current+1 { return 43 }
+    if pending && reserve { return 11 }
+    if !pending && !reserve { return 64 }
+    let phase = if reserve { "reserve" } else { "final" }
+    if !decision(identity,wanted,phase,mut digest[0..32]) ||
+        !make_slot(data[8..105],digest[0..32],mut slot[0..73]) { return 48 }
+    if !append_ledger(fd,slot[0..73]) { return 49 }
+    if op == "interrupt" {
+        Fault.stop(85)
+        return 65
+    }
+    if reserve { 12 } else { 10 }
+}
+
+fn run(args: Vec<str>) -> u8 needs { std.sys.Host,Fault,LedgerOS,Apple,std.Unsafe } fails { std.sys.IoError } {
+    if args.len() == 1 && args[0] == "probe" {
+        let bytes = [0u8;32]
+        let digest = [0u8;32]
+        if !random(mut bytes[0..32]) || !sha256(bytes[0..32],mut digest[0..32]) { return 20 }
+        std.sys.Stdio.write_out("Apple RNG and SHA-256 available. No credential created.\n")?
+        return 0
+    }
+    let create = args.len() == 1 && args[0] == "enroll-lab"
+    if !create && args.len() != 3 { return 1 }
+    let op = args[0]
+    if !create {
+        if op != "read" && op != "reserve1" && op != "first" && op != "reserve2" &&
+            op != "next" && op != "interrupt" && op != "dispose-lab" { return 2 }
+        if args[1].len != 194 || args[2].len > 32 { return 3 }
+        if op == "dispose-lab" && args[2] != "confirm" { return 4 }
+    }
+    let fd = open_ledger(create,op != "read" && op != "dispose-lab")
+    if fd < 0 { return 32 }
+    let status = if create {
+        initialize(fd) catch { std.sys.IoError { .. } => 62 }
+    } else {
+        act(fd,op,args[1],args[2]) catch { std.sys.IoError { .. } => 62 }
+    }
+    if !close_ledger(fd) { return 33 }
+    status
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host,Fault,LedgerOS,Apple,std.Unsafe } {
+        run(std.os.args()) catch { std.sys.IoError { .. } => 62 }
+    }
+}

@@ -1,0 +1,114 @@
+namespace vault
+
+// Disposable provider interoperability only. No message or key input, no
+// IPC exports, no grant persistence, no user identity and no signing API.
+extern service Dual {
+    fn generate_init(ctx: u64) -> i32 = "EVP_PKEY_keygen_init"
+    fn generate(ctx: u64,mut out: u64) -> i32 = "EVP_PKEY_generate"
+    fn fresh() -> u64 = "EVP_MD_CTX_new"
+    fn release(ctx: u64) = "EVP_MD_CTX_free"
+    fn init_sign(ctx: u64,pctx: u64,md: u64,engine: u64,k: u64) -> i32 = "EVP_DigestSignInit"
+    fn init_verify(ctx: u64,pctx: u64,md: u64,engine: u64,k: u64) -> i32 = "EVP_DigestVerifyInit"
+    fn sign(ctx: u64,@ptr mut sig: [u8],mut n: u64,@ptr data: [u8],len: u64) -> i32 = "EVP_DigestSign"
+    fn verify(ctx: u64,@ptr sig: [u8],n: u64,@ptr data: [u8],len: u64) -> i32 = "EVP_DigestVerify"
+}
+
+fn new_pq() -> u64 needs { Account,Dual } {
+    let ctx = Account.context(0,"ML-DSA-44\x00",0)
+    if ctx == 0 { return 0 }
+    defer { Account.release(ctx) }
+    let k = 0u64
+    if Dual.generate_init(ctx) != 1 || Dual.generate(ctx,mut k) != 1 { return 0 }
+    k
+}
+
+fn verifier_key(pub_bytes: [u8]) -> u64 needs { Account,Derive } {
+    let ctx = Account.context(0,"ML-DSA-44\x00",0)
+    if ctx == 0 { return 0 }
+    defer { Account.release(ctx) }
+    let builder = Derive.builder()
+    if builder == 0 { return 0 }
+    defer { Derive.discard(builder) }
+    if Derive.data(builder,"pub\x00",pub_bytes,pub_bytes.len) != 1 { return 0 }
+    let params = Derive.params(builder)
+    if params == 0 { return 0 }
+    defer { Derive.clear(params) }
+    let k = 0u64
+    if Account.import_init(ctx) != 1 || Account.import_key(ctx,mut k,134,params) != 1 { return 0 }
+    k
+}
+
+fn pq_check(k: u64,frame: [u8],sig: [u8]) -> i32 needs { Dual } {
+    let md = Dual.fresh()
+    if md == 0 { return -1 }
+    defer { Dual.release(md) }
+    if Dual.init_verify(md,0,0,0,k) != 1 { return -1 }
+    Dual.verify(md,sig,sig.len,frame,frame.len)
+}
+
+// No parameters. Sign only a fixed local public fixture assembled in this
+// network-denied process. A positive control here never enables a grant.
+fn dual_fixture(rx: u64,tx: u64,interactive: bool) -> u8 needs { Dual,Account,Auth,Win,Sign,Legacy,Derive,std.Unsafe,std.sys.Host } {
+    if !isolated() { return 90 }
+    if readable("D:\\IRIS\\Torus-W0\\proof\\vault.fixture") != 0 || readable("D:\\IRIS\\Torus-W0\\proof\\mesh.fixture") != 5 { return 91 }
+    let ctx = Sign.context(1)
+    if ctx == 0 { return 92 }
+    defer { Sign.destroy(ctx) }
+    let seed = [0u8;128]
+    defer { Legacy.clear(mut seed[0..128],128) }
+    if Sign.random(0,mut seed[0..128],128,2) != 0 || Sign.randomize(ctx,seed[0..32]) != 1 { return 93 }
+    let pair = [0u8;96]
+    defer { Legacy.clear(mut pair[0..96],96) }
+    let public_point = [0u8;64]
+    let x = [0u8;32]
+    if Sign.pair(ctx,mut pair[0..96],seed[32..64]) != 1 || Sign.public_x(ctx,mut public_point[0..64],0,pair[0..96]) != 1 { return 94 }
+    if Sign.serialize(ctx,mut x[0..32],public_point[0..64]) != 1 { return 95 }
+    let k = new_pq()
+    if k == 0 { return 96 }
+    defer { Account.drop_key(k) }
+    let qp = [0u8;1312]
+    let n = 0u64
+    if Account.public_bytes(k,"pub\x00",mut qp[0..1312],1312,mut n) != 1 || n != 1312 { return 97 }
+    let verifier = verifier_key(qp[0..1312])
+    if verifier == 0 { return 98 }
+    defer { Account.drop_key(verifier) }
+    let hash = 0u64
+    let name = std.sys.utf8_to_utf16_nul("SHA256")
+    if Auth.provider(mut hash,name.view_of(),0,0) != 0 { return 99 }
+    defer { let _ = Auth.release(hash,0) }
+    let fixture = std.bytes.Bytes.new()
+    fixture.push_bytes("Torus/W0/provider-check/no-authority")
+    fixture.push_bytes(seed[64..96])
+    fixture.push_bytes(x[0..32])
+    fixture.push_bytes(qp[0..1312])
+    let msg = [0u8;32]
+    if !digest(hash,fixture.view_of(),mut msg[0..32]) { return 100 }
+    if interactive && (rx == 0 || tx == 0) { return 109 }
+    let start = Sign.now()
+    if rx != 0 {
+        let result = evidence(hash,rx,tx,interactive,mut msg[0..32])
+        if result != 0 { return result }
+        if Sign.now()-start >= 360000 { return 110 }
+        // A noninteractive observation never releases a bound signature.
+        if !interactive { return 0 }
+    }
+    let classical = [0u8;64]
+    if Sign.sign(ctx,mut classical[0..64],msg[0..32],pair[0..96],seed[96..128]) != 1 { return 101 }
+    let md = Dual.fresh()
+    if md == 0 { return 102 }
+    defer { Dual.release(md) }
+    let pq = [0u8;2420]
+    let size = 2420u64
+    if Dual.init_sign(md,0,0,0,k) != 1 || Dual.sign(md,mut pq[0..2420],mut size,msg[0..32],32) != 1 || size != 2420 { return 103 }
+    let check = [0u8;64]
+    if Sign.parse(ctx,mut check[0..64],x[0..32]) != 1 { return 104 }
+    if Sign.verify(ctx,classical[0..64],msg[0..32],32,check[0..64]) != 1 || pq_check(verifier,msg[0..32],pq[0..2420]) != 1 { return 105 }
+    msg[0] = msg[0]^1
+    if Sign.verify(ctx,classical[0..64],msg[0..32],32,check[0..64]) != 0 || pq_check(verifier,msg[0..32],pq[0..2420]) != 0 { return 106 }
+    msg[0] = msg[0]^1
+    let other = new_pq()
+    if other == 0 { return 107 }
+    defer { Account.drop_key(other) }
+    if pq_check(other,msg[0..32],pq[0..2420]) != 0 { return 108 }
+    0
+}

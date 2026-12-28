@@ -1,0 +1,16 @@
+Package {
+    name: "mac_witness"
+    version: "0.1.0"
+    entry: "mac_witness.main"
+    ffi: Ffi {
+        symbols: [
+            "_exit","mkdir","open","openat","flock","fgetattrlist","geteuid","pread","write","fsync","fcntl","close",
+            "dlsym","CFRelease","CFDictionaryCreate","CFNumberCreate","CFDataCreate","CFDataGetLength",
+            "CFDataGetBytePtr","CFGetTypeID","SecKeyGetTypeID","SecRandomCopyBytes",
+            "CC_SHA256","SecItemCopyMatching","SecItemDelete","SecAccessControlCreateWithFlags",
+            "SecKeyCreateRandomKey","SecKeyCopyPublicKey","SecKeyCopyExternalRepresentation",
+            "SecKeyCreateWithData","SecKeyCreateSignature","SecKeyVerifySignature"
+        ]
+        macos: Link { frameworks: ["Security","CoreFoundation"] }
+    }
+}

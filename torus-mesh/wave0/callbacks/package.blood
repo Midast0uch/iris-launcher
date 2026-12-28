@@ -1,0 +1,9 @@
+Package {
+    name: "callbacks"
+    version: "0.1.0"
+    entry: "callbacks.main"
+    ffi: Ffi {
+        symbols: ["GetStdHandle","WriteFile","PeekNamedPipe","GetLastError","Sleep","LocalAlloc","LocalFree","CreateEventW","SetEvent","WaitForSingleObject","CloseHandle","GetCurrentProcess","OpenProcessToken","GetTokenInformation","ffi_marmot_uniffi_rustbuffer_alloc","ffi_marmot_uniffi_rustbuffer_free","uniffi_marmot_uniffi_fn_init_callback_vtable_externalaccountsignerffi","uniffi_marmot_uniffi_fn_func_marmot_deployment_neutral","uniffi_marmot_uniffi_fn_constructor_marmot_new","uniffi_marmot_uniffi_fn_clone_marmot","uniffi_marmot_uniffi_fn_free_marmot","uniffi_marmot_uniffi_fn_method_marmot_start","uniffi_marmot_uniffi_fn_method_marmot_shutdown_and_close","uniffi_marmot_uniffi_fn_method_marmot_login_external_signer","uniffi_marmot_uniffi_fn_method_marmot_subscribe_events","uniffi_marmot_uniffi_fn_clone_eventssubscription","uniffi_marmot_uniffi_fn_method_eventssubscription_next","uniffi_marmot_uniffi_fn_free_eventssubscription","ffi_marmot_uniffi_rust_future_poll_void","ffi_marmot_uniffi_rust_future_poll_rust_buffer","ffi_marmot_uniffi_rust_future_complete_void","ffi_marmot_uniffi_rust_future_complete_rust_buffer","ffi_marmot_uniffi_rust_future_cancel_rust_buffer","ffi_marmot_uniffi_rust_future_free_void","ffi_marmot_uniffi_rust_future_free_rust_buffer","torus_wake","torus_public","torus_event","torus_box","torus_free"]
+        windows: Link { lib_dirs: ["vendor"], libs: ["marmot_uniffi","kernel32","advapi32"] }
+    }
+}

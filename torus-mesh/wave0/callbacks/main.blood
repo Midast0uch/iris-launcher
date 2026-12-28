@@ -1,0 +1,305 @@
+namespace callbacks
+
+// Pinned UniFFI 0.29.4 x64 by-value RustBuffer. Rust owns buffers after lowering.
+@repr(C)
+struct Buffer { cap: u64, len: u64, data: u64 }
+
+extern service Api {
+    fn std_handle(id: i32) -> u64 = "GetStdHandle"
+    fn send(h: u64, p: u64, n: u32, mut got: u32, ov: u64) -> i32 = "WriteFile"
+    fn peek(h: u64, p: u64, n: u32, got: u64, mut available: u32, left: u64) -> i32 = "PeekNamedPipe"
+    fn err() -> u32 = "GetLastError"
+    fn sleep(ms: u32) = "Sleep"
+    fn alloc(flags: u32, n: u64) -> u64 = "LocalAlloc"
+    fn release(p: u64) -> u64 = "LocalFree"
+    fn event(attr: u64, manual: i32, initial: i32, name: u64) -> u64 = "CreateEventW"
+    fn signal(h: u64) -> i32 = "SetEvent"
+    fn wait(h: u64, ms: u32) -> u32 = "WaitForSingleObject"
+    fn close(h: u64) -> i32 = "CloseHandle"
+    fn process() -> u64 = "GetCurrentProcess"
+    fn token(p: u64, access: u32, mut h: u64) -> i32 = "OpenProcessToken"
+    fn info(h: u64, k: u32, mut v: u32, n: u32, mut used: u32) -> i32 = "GetTokenInformation"
+    fn buf(n: u64, status: u64) -> Buffer = "ffi_marmot_uniffi_rustbuffer_alloc"
+    fn drop_buf(move b: Buffer, status: u64) = "ffi_marmot_uniffi_rustbuffer_free"
+    fn install(table: u64) = "uniffi_marmot_uniffi_fn_init_callback_vtable_externalaccountsignerffi"
+    fn neutral(status: u64) -> Buffer = "uniffi_marmot_uniffi_fn_func_marmot_deployment_neutral"
+    fn open(move root: Buffer, move relays: Buffer, move deployment: Buffer, status: u64) -> u64 = "uniffi_marmot_uniffi_fn_constructor_marmot_new"
+    fn clone_app(obj: u64, status: u64) -> u64 = "uniffi_marmot_uniffi_fn_clone_marmot"
+    fn free_app(obj: u64, status: u64) = "uniffi_marmot_uniffi_fn_free_marmot"
+    fn start(app: u64) -> u64 = "uniffi_marmot_uniffi_fn_method_marmot_start"
+    fn shutdown(app: u64) -> u64 = "uniffi_marmot_uniffi_fn_method_marmot_shutdown_and_close"
+    fn login(app: u64, move key: Buffer, handle: u64, move relays: Buffer, move bootstrap: Buffer, move inbox: Buffer) -> u64 = "uniffi_marmot_uniffi_fn_method_marmot_login_external_signer"
+    fn events(app: u64, status: u64) -> u64 = "uniffi_marmot_uniffi_fn_method_marmot_subscribe_events"
+    fn clone_sub(sub: u64, status: u64) -> u64 = "uniffi_marmot_uniffi_fn_clone_eventssubscription"
+    fn next(sub: u64) -> u64 = "uniffi_marmot_uniffi_fn_method_eventssubscription_next"
+    fn free_sub(sub: u64, status: u64) = "uniffi_marmot_uniffi_fn_free_eventssubscription"
+    fn poll_void(f: u64, cb: u64, data: u64) = "ffi_marmot_uniffi_rust_future_poll_void"
+    fn poll_buf(f: u64, cb: u64, data: u64) = "ffi_marmot_uniffi_rust_future_poll_rust_buffer"
+    fn end_void(f: u64, status: u64) = "ffi_marmot_uniffi_rust_future_complete_void"
+    fn end_buf(f: u64, status: u64) -> Buffer = "ffi_marmot_uniffi_rust_future_complete_rust_buffer"
+    fn cancel_buf(f: u64) = "ffi_marmot_uniffi_rust_future_cancel_rust_buffer"
+    fn free_void(f: u64) = "ffi_marmot_uniffi_rust_future_free_void"
+    fn free_buf(f: u64) = "ffi_marmot_uniffi_rust_future_free_rust_buffer"
+    @c_symbol("torus_wake")
+    fn wake_ptr() -> std.ffi.CFn<fn(u64,i8)>
+    @c_symbol("torus_public")
+    fn public_ptr() -> std.ffi.CFn<fn(u64,u64,u64)>
+    @c_symbol("torus_event")
+    fn event_ptr() -> std.ffi.CFn<fn(u64,move Buffer,u64,u64)>
+    @c_symbol("torus_box")
+    fn box_ptr() -> std.ffi.CFn<fn(u64,move Buffer,move Buffer,u64,u64)>
+    @c_symbol("torus_free")
+    fn free_ptr() -> std.ffi.CFn<fn(u64)>
+}
+
+fn read(p: u64) -> u64 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u64>(p).read() }
+fn write(p: u64,v: u64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(p).write(v) }
+fn byte(p: u64) -> u8 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u8>(p).read() }
+fn put(p: u64,v: u8) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u8>(p).write(v) }
+
+fn lower(data: str) -> Buffer needs { Api, std.Unsafe } {
+    let status = Api.alloc(64,32)
+    assert status != 0
+    defer { let _ = Api.release(status) }
+    let b = Api.buf(data.len(),status)
+    assert byte(status) == 0 && b.len == data.len() && b.data != 0
+    let bytes: [u8] = data
+    for i in 0..bytes.len { put(b.data+i,bytes[i]) }
+    b
+}
+
+fn dispose(move b: Buffer) needs { Api } {
+    let status = Api.alloc(64,32)
+    if status != 0 { Api.drop_buf(move b,status); let _ = Api.release(status) }
+}
+
+fn refusal(status: u64, timeout: bool) needs { Api, std.Unsafe } {
+    // UniFFI error discriminants are one-based network-order i32.
+    // Pinned errors.rs 469 and 481: Unanswered(empty account), Rejected.
+    let b = if timeout { lower("\x00\x00\x00\x55\x00\x00\x00\x00") } else { lower("\x00\x00\x00\x58") }
+    write(status+8,b.cap)
+    write(status+16,b.len)
+    write(status+24,b.data)
+    put(status,1)
+}
+
+@c_fn("torus_wake")
+pub fn wake(slot: u64, state: i8) {
+    provide { Api, std.Unsafe } {
+        put(slot+8,if state == 0 { 1 } else { 2 })
+        let _ = Api.signal(read(slot))
+    }
+}
+
+@c_fn("torus_public")
+pub fn public_key(handle: u64, result: u64, status: u64) {
+    provide { Api, std.Unsafe } {
+        let _ = Api.signal(read(handle))
+        if byte(handle+48) == 1 {
+            let count = 0u32
+            put(handle+49,80)
+            put(handle+50,75)
+            put(handle+51,10)
+            if Api.send(Api.std_handle(-11),handle+49,3,mut count,0) != 0 && count == 3 {
+                let input = Api.std_handle(-10)
+                for attempt in 0..500 {
+                    if Api.peek(input,0,0,0,mut count,0) == 0 {
+                        if Api.err() == 109 { put(handle+52,1) }
+                        break
+                    }
+                    if count != 0 { break }
+                    Api.sleep(5)
+                }
+            }
+            refusal(status,true)
+            let _ = Api.signal(read(handle+24))
+            return
+        }
+        let timed = Api.wait(read(handle+8),2500) != 0
+        refusal(status,timed)
+        let _ = Api.signal(read(handle+24))
+    }
+}
+
+@c_fn("torus_event")
+pub fn event(handle: u64, move msg: Buffer, result: u64, status: u64) {
+    provide { Api, std.Unsafe } {
+        dispose(move msg)
+        refusal(status,false)
+    }
+}
+
+@c_fn("torus_box")
+pub fn crypt(handle: u64, move peer: Buffer, move msg: Buffer, result: u64, status: u64) {
+    provide { Api, std.Unsafe } {
+        dispose(move peer)
+        dispose(move msg)
+        refusal(status,false)
+    }
+}
+
+@c_fn("torus_free")
+pub fn freed(handle: u64) {
+    provide { Api, std.Unsafe } {
+        let _ = Api.signal(read(handle+16))
+    }
+}
+
+fn status_code(s: u64) -> u8 needs { Api, std.Unsafe } {
+    let code = byte(s)
+    if code == 0 { return 0 }
+    let b = Buffer { cap:read(s+8),len:read(s+16),data:read(s+24) }
+    let tag = if code == 1 && b.len >= 4 && b.data != 0 { byte(b.data+3) } else { 250 }
+    if b.data != 0 { dispose(move b) }
+    for j in 0..4 { write(s+8*j,0) }
+    if tag == 0 { return 251 }
+    tag
+}
+
+// Handles in the process-lifetime table outlive any delayed callback.
+// Each operation has its own waiter. The callback writes before SetEvent.
+fn poll(f: u64, slot: u64, unit: bool) needs { Api, std.Unsafe } {
+    put(slot+8,0)
+    if unit { Api.poll_void(f,Api.wake_ptr().raw(),slot) }
+    else { Api.poll_buf(f,Api.wake_ptr().raw(),slot) }
+}
+
+fn ready(f: u64, slot: u64, unit: bool) -> bool needs { Api, std.Unsafe } {
+    for i in 0..256 {
+        if Api.wait(read(slot),8000) != 0 { return false }
+        if byte(slot+8) == 1 { return true }
+        poll(f,slot,unit)
+    }
+    false
+}
+
+fn wait_unit(f: u64, slot: u64, s: u64) -> u8 needs { Api, std.Unsafe } {
+    defer { Api.free_void(f) }
+    poll(f,slot,true)
+    if !ready(f,slot,true) { return 200 }
+    Api.end_void(f,s)
+    status_code(s)
+}
+
+fn start_login(app: u64, h: u64, s: u64) -> u64 needs { Api, std.Unsafe } {
+    let key = lower("79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")
+    let r = lower("\x00\x00\x00\x00")
+    let b = lower("\x00\x00\x00\x00")
+    let inbox = lower("\x00\x00\x00\x00")
+    let f = Api.login(Api.clone_app(app,s),move key,h,move r,move b,move inbox)
+    poll(f,h+32,false)
+    f
+}
+
+fn finish_login(f: u64,h: u64,s: u64) -> u8 needs { Api, std.Unsafe } {
+    defer { Api.free_buf(f) }
+    if !ready(f,h+32,false) { return 201 }
+    let result = Api.end_buf(f,s)
+    if result.data != 0 { dispose(move result) }
+    status_code(s)
+}
+
+fn probe() -> u8 needs { Api, std.Unsafe, std.sys.Host } fails { std.sys.IoError } {
+    let token = 0u64
+    if Api.token(Api.process(),8,mut token) == 0 { return 89 }
+    defer { let _ = Api.close(token) }
+    let isolated = 0u32
+    let used = 0u32
+    if Api.info(token,29,mut isolated,4,mut used) == 0 || isolated != 1 { return 90 }
+    let args = std.os.args()
+    let lost = args.len() == 2 && args[0] == "lost"
+    let table = Api.alloc(64,512)
+    if table == 0 { return 91 }
+    write(table,Api.public_ptr().raw())
+    write(table+8,Api.event_ptr().raw())
+    for i in 2..6 { write(table+8*i,Api.box_ptr().raw()) }
+    write(table+48,Api.free_ptr().raw())
+    Api.install(table)
+    let s = table+64
+    let unit = table+96
+    let pending = table+112
+    let first = table+128
+    let second = table+192
+    let third = table+256
+    for slot in [unit,pending,first,second,third] {
+        let n = if slot < first { 1u64 } else { 5u64 }
+        for j in 0..n {
+            let handle = Api.event(0,0,0,0)
+            if handle == 0 { return 92 }
+            write(slot+8*j,handle)
+        }
+    }
+    let deployment = Api.neutral(s)
+    if status_code(s) != 0 { return 93 }
+    let root = lower("D:\\IRIS\\Torus-W0\\callbacks\\fixture")
+    let relays = lower("\x00\x00\x00\x00")
+    let app = Api.open(move root,move relays,move deployment,s)
+    let opened = status_code(s)
+    if !lost { std.sys.Stdio.write_out("open=$opened\n")? }
+    if opened != 0 || app == 0 { return 94 }
+    defer { Api.free_app(app,s) }
+    let started = wait_unit(Api.start(Api.clone_app(app,s)),unit,s)
+    if !lost { std.sys.Stdio.write_out("start=$started\n")? }
+    if lost && started == 0 {
+        let sub = Api.events(Api.clone_app(app,s),s)
+        if status_code(s) != 0 || sub == 0 { return 107 }
+        defer { Api.free_sub(sub,s) }
+        let next = Api.next(Api.clone_sub(sub,s))
+        defer { Api.free_buf(next) }
+        poll(next,pending,false)
+        if Api.wait(read(pending),100) == 0 { return 108 }
+        put(first+48,1)
+        let f = start_login(app,first,s)
+        if finish_login(f,first,s) != 41 { return 109 }
+        if Api.wait(read(first+24),3000) != 0 || byte(first+52) != 1 { return 110 }
+        if Api.wait(read(first+16),3000) != 0 { return 111 }
+        if wait_unit(Api.shutdown(Api.clone_app(app,s)),unit,s) != 0 { return 112 }
+        if !ready(next,pending,false) { return 113 }
+        let end = Api.end_buf(next,s)
+        let closed = end.len == 1 && end.data != 0 && byte(end.data) == 0
+        if end.data != 0 { dispose(move end) }
+        if status_code(s) != 0 || !closed { return 114 }
+        return 0
+    }
+    if started != 0 { return 95 }
+    let a = start_login(app,first,s)
+    let b = start_login(app,second,s)
+    if Api.wait(read(first),1500) != 0 || Api.wait(read(second),500) != 0 { return 96 }
+    if Api.wait(read(first+24),0) == 0 || Api.wait(read(second+24),0) == 0 { return 97 }
+    let _ = Api.signal(read(first+8))
+    let rejected = finish_login(a,first,s)
+    let timed = finish_login(b,second,s)
+    std.sys.Stdio.write_out("concurrent rejection=$rejected timeout=$timed\n")?
+    if rejected != 88 || timed != 41 { return 98 }
+    for h in [first,second] {
+        if Api.wait(read(h+24),3000) != 0 || Api.wait(read(h+16),3000) != 0 { return 99 }
+    }
+    let c = start_login(app,third,s)
+    if Api.wait(read(third),2000) != 0 { return 100 }
+    Api.cancel_buf(c)
+    Api.free_buf(c)
+    let _ = Api.signal(read(third+8))
+    if Api.wait(read(third+24),3000) != 0 || Api.wait(read(third+16),3000) != 0 { return 101 }
+    let sub = Api.events(Api.clone_app(app,s),s)
+    if status_code(s) != 0 || sub == 0 { return 102 }
+    defer { Api.free_sub(sub,s) }
+    let next = Api.next(Api.clone_sub(sub,s))
+    defer { Api.free_buf(next) }
+    poll(next,pending,false)
+    if Api.wait(read(pending),100) == 0 { return 103 }
+    let closed = wait_unit(Api.shutdown(Api.clone_app(app,s)),unit,s)
+    if closed != 0 { return 104 }
+    if !ready(next,pending,false) { return 105 }
+    let result = Api.end_buf(next,s)
+    let terminal = result.len == 1 && result.data != 0 && byte(result.data) == 0
+    if result.data != 0 { dispose(move result) }
+    if status_code(s) != 0 || !terminal { return 106 }
+    std.sys.Stdio.write_out("late callback released, pending receive closed\n")?
+    0
+}
+
+pub fn main() -> u8 {
+    provide { Api, std.Unsafe, std.sys.Host } {
+        probe() catch { std.sys.IoError { .. } => 199 }
+    }
+}

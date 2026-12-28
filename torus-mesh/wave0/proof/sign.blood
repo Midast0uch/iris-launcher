@@ -1,0 +1,126 @@
+namespace vault
+
+// One offline, disposable authorization. Mesh can return this ticket only.
+// Request = session[32], account[32], content hash[32], audience[16],
+// role[1], operation[1], grant revision[1], reserved[5], expiry[8]. The initial message appends the Vault pid.
+extern service Sign {
+    fn context(flags: u32) -> u64 = "rustsecp256k1_v0_10_0_context_create"
+    fn destroy(ctx: u64) = "rustsecp256k1_v0_10_0_context_destroy"
+    fn randomize(ctx: u64, @ptr entropy: [u8]) -> i32 = "rustsecp256k1_v0_10_0_context_randomize"
+    fn pair(ctx: u64, @ptr mut pair: [u8], @ptr secret: [u8]) -> i32 = "rustsecp256k1_v0_10_0_keypair_create"
+    fn public_x(ctx: u64, @ptr mut key: [u8], parity: u64, @ptr pair: [u8]) -> i32 = "rustsecp256k1_v0_10_0_keypair_xonly_pub"
+    fn serialize(ctx: u64, @ptr mut bytes: [u8], @ptr key: [u8]) -> i32 = "rustsecp256k1_v0_10_0_xonly_pubkey_serialize"
+    fn parse(ctx: u64, @ptr mut key: [u8], @ptr bytes: [u8]) -> i32 = "rustsecp256k1_v0_10_0_xonly_pubkey_parse"
+    fn sign(ctx: u64, @ptr mut sig: [u8], @ptr msg: [u8], @ptr keypair: [u8], @ptr aux: [u8]) -> i32 = "rustsecp256k1_v0_10_0_schnorrsig_sign32"
+    fn verify(ctx: u64, @ptr sig: [u8], @ptr msg: [u8], length: u64, @ptr key: [u8]) -> i32 = "rustsecp256k1_v0_10_0_schnorrsig_verify"
+    fn now() -> u64 = "GetTickCount64"
+    fn random(zero: u64, @ptr mut buf: [u8], length: u32, flags: u32) -> i32 = "BCryptGenRandom"
+}
+
+fn matching(expected: u64, request: u64, spent: bool, now: u64) -> bool needs { std.Unsafe } {
+    if spent || now >= b64(expected+120) { return false }
+    for i in 0..128 { if b8(expected+i) != b8(request+i) { return false } }
+    true
+}
+
+fn issue(ctx: u64, frame: u64) -> u8 needs { Auth, Win, Sign, Legacy, std.Unsafe } {
+    let seed = [0u8;128]
+    defer { Legacy.clear(mut seed[0..128],128) }
+    if Sign.random(0,mut seed[0..128],128,2) != 0 { return 101 }
+    if Sign.randomize(ctx,seed[0..32]) != 1 { return 102 }
+    let pair = [0u8;96]
+    defer { Legacy.clear(mut pair[0..96],96) }
+    if Sign.pair(ctx,mut pair[0..96],seed[32..64]) != 1 { return 103 }
+    let pubkey = [0u8;64]
+    if Sign.public_x(ctx,mut pubkey[0..64],0,pair[0..96]) != 1 { return 104 }
+    let x = [0u8;32]
+    if Sign.serialize(ctx,mut x[0..32],pubkey[0..64]) != 1 { return 105 }
+    let hash = 0u64
+    let name = std.sys.utf8_to_utf16_nul("SHA256")
+    if Auth.provider(mut hash,name.view_of(),0,0) != 0 { return 106 }
+    defer { let _ = Auth.release(hash,0) }
+    copy_in(frame,seed[64..96])
+    copy_in(frame+32,x[0..32])
+    copy_in(frame+96,"local-w0.invalid")
+    put64(frame+112,0x010201)
+    let deadline = Sign.now()+10000
+    put64(frame+120,deadline)
+    put64(frame+128,Win.pid().to_u64())
+    let bound = std.bytes.Bytes.new()
+    bound.push_bytes("Torus W0 isolated signing check")
+    for i in 0..64 { bound.push_byte(b8(frame+i)) }
+    for i in 96..128 { bound.push_byte(b8(frame+i)) }
+    let msg = [0u8;32]
+    if !digest(hash,bound.view_of(),mut msg[0..32]) { return 107 }
+    copy_in(frame+64,msg[0..32])
+    if !transfer(Auth.std_handle(-11),frame,132,true) { return 108 }
+    let request = frame+144
+    let response = frame+272
+    let spent = false
+    for round in 0..11 {
+        if !transfer(Auth.std_handle(-10),request,128,false) { return 109 }
+        for j in 0..8 { put64(response+8*j,0) }
+        if matching(frame,request,spent,Sign.now()) {
+            spent = true
+            let sig = [0u8;64]
+            if Sign.sign(ctx,mut sig[0..64],msg[0..32],pair[0..96],seed[96..128]) != 1 { return 110 }
+            if Sign.verify(ctx,sig[0..64],msg[0..32],32,pubkey[0..64]) != 1 || Sign.now() >= deadline { return 111 }
+            copy_in(response,sig[0..64])
+        }
+        if !transfer(Auth.std_handle(-11),response,64,true) { return 112 }
+    }
+    if !spent || matching(frame,frame,false,deadline) { return 113 }
+    0
+}
+
+fn signer_peer(ctx: u64, frame: u64) -> u8 needs { Win, Auth, Sign, std.Unsafe } {
+    if !transfer(Auth.std_handle(-10),frame,132,false) { return 114 }
+    let pid = b32(frame+128)
+    for mask in [16u32,64u32] {
+        let h = Win.open_process(mask,0,pid)
+        if h != 0 { let _ = Win.close(h); return 115 }
+        if Win.err() != 5 { return 116 }
+    }
+    let x = [0u8;32]
+    let msg = [0u8;32]
+    for j in 0..32 { x[j] = b8(frame+32+j); msg[j] = b8(frame+64+j) }
+    let key = [0u8;64]
+    if Sign.parse(ctx,mut key[0..64],x[0..32]) != 1 { return 117 }
+    let request = frame+144
+    let response = frame+272
+    // Each invalid request changes one field. Last two are authorized then replayed.
+    let offsets: [u64;11] = [0,32,64,96,112,113,114,120,119,128,128]
+    for round in 0..11 {
+        move_bytes(request,frame,128)
+        let offset = offsets[round]
+        if offset < 128 { std.ffi.MutPtr.from_raw<u8>(request+offset).write(b8(request+offset) ^ 1) }
+        if !transfer(Auth.std_handle(-11),request,128,true) || !transfer(Auth.std_handle(-10),response,64,false) { return 118 }
+        if round != 9 {
+            for j in 0..64 { if b8(response+j) != 0 { return 119 } }
+        } else {
+            let sig = [0u8;64]
+            for j in 0..64 { sig[j] = b8(response+j) }
+            if Sign.verify(ctx,sig[0..64],msg[0..32],32,key[0..64]) != 1 { return 120 }
+            msg[0] = msg[0] ^ 1
+            if Sign.verify(ctx,sig[0..64],msg[0..32],32,key[0..64]) != 0 { return 121 }
+        }
+    }
+    0
+}
+
+fn sign_trial(role: str) -> u8 needs { Auth, Win, Sign, Legacy, std.Unsafe } {
+    if !isolated() { return 90 }
+    let base = "D:\\IRIS\\Torus-W0\\proof\\"
+    let own = if role == "signer" { "vault" } else { "mesh" }
+    let other = if role == "signer" { "mesh" } else { "vault" }
+    if readable("${base}$own.fixture") != 0 || readable("${base}$other.fixture") != 5 { return 122 }
+    if role == "verifier" && readable("${base}trial01\\original.db") != 5 { return 123 }
+    let ctx = Sign.context(1)
+    if ctx == 0 { return 124 }
+    defer { Sign.destroy(ctx) }
+    let frame = Win.alloc(64,336)
+    if frame == 0 { return 125 }
+    defer { let _ = Win.release(frame) }
+    if role == "signer" { return issue(ctx,frame) }
+    signer_peer(ctx,frame)
+}

@@ -1,0 +1,170 @@
+namespace kmpstage
+
+// CT-45/46. One synthetic operation and a fixed pair in a private lab.
+// Receipt means the peer checkpoint was reopened. No live group promotion.
+fn journal_mode(s: str) -> bool {
+    s == "jseed" || s == "jreply" || s == "jbefore" || s == "jafter" ||
+        s == "jverify" || s == "jreject" || s == "jrevoke" || s == "jinspect"
+}
+
+fn journal_file(name: str,create: bool) -> u64 needs { Native,std.sys.Host } {
+    let path = std.sys.utf8_to_utf16_nul("D:/IRIS/Torus-W0/w310/state/$name")
+    Native.file(path.view_of(),if create { 1073741824 } else { 2147483648 },0,0,if create { 1 } else { 3 },128,0)
+}
+
+fn saved_group(e: u64,b: u64,group: u64) -> u64 needs { Java,std.Unsafe } {
+    let obj = invoke(e,b,group,"com/vitorpamplona/mls/group/MlsGroup","saveState","()Lcom/vitorpamplona/mls/group/MlsGroupState;",[0u64])
+    if obj == 0 { return 0 }
+    invoke(e,b,obj,"com/vitorpamplona/mls/group/MlsGroupState","encodeTls","()[B",[0u64])
+}
+
+fn journal_write(e: u64,b: u64,name: str,group: u64,frame_bytes: u64) -> u8 needs { Native,Java,std.Unsafe,std.sys.Host } {
+    let encoded = saved_group(e,b,group)
+    if encoded == 0 || frame_bytes == 0 { return 181 }
+    let p = Native.alloc(64,65600)
+    if p == 0 { return 182 }
+    defer {
+        for i in 0..65600 { put(p+i,0) }
+        let _ = Native.release(p)
+    }
+    let file = journal_file(name,true)
+    if file == 18446744073709551615 { return 183 }
+    defer { let _ = Native.close(file) }
+    seal_pair(e,file,p,encoded,frame_bytes)
+}
+
+fn journal_seed(e: u64,b: u64,sender: u64,recipient: u64,bytes: u64) -> u8 needs { Native,Java,std.Unsafe,std.sys.Host } {
+    let code = journal_write(e,b,"pending.bin",sender,bytes)
+    if code != 0 { return code }
+    journal_write(e,b,"peer.bin",recipient,bytes)
+}
+
+fn journal_load(e: u64,p: u64,name: str) -> u8 needs { Native,Java,std.Unsafe,std.sys.Host } {
+    let file = journal_file(name,false)
+    if file == 18446744073709551615 { return 184 }
+    defer { let _ = Native.close(file) }
+    write(p+16,0)
+    write(p+24,0)
+    unpack(e,file,p)
+}
+
+// These disposable groups have no application authority. Never return
+// this handle to a host, use it for ordinary traffic or authorize a grant.
+fn trial_restore(e: u64,b: u64,encoded: u64) -> u64 needs { Java,std.Unsafe } {
+    let maker = constant(e,b,"com/vitorpamplona/mls/group/MlsGroup","Companion","Lcom/vitorpamplona/mls/group/MlsGroup\x24Companion;")
+    let rules = constant(e,b,"com/vitorpamplona/mls/group/MlsGroupPolicy","Companion","Lcom/vitorpamplona/mls/group/MlsGroupPolicy\x24Companion;")
+    let codec = constant(e,b,"com/vitorpamplona/mls/group/MlsGroupState","Companion","Lcom/vitorpamplona/mls/group/MlsGroupState\x24Companion;")
+    if maker == 0 || rules == 0 || codec == 0 { return 0 }
+    let policy = invoke(e,b,rules,"com/vitorpamplona/mls/group/MlsGroupPolicy\x24Companion","getPermissive","()Lcom/vitorpamplona/mls/group/MlsGroupPolicy;",[0u64])
+    if policy == 0 { return 0 }
+    let decoded = invoke(e,b,codec,"com/vitorpamplona/mls/group/MlsGroupState\x24Companion","decodeTls","([B)Lcom/vitorpamplona/mls/group/MlsGroupState;",[encoded])
+    if decoded == 0 { return 0 }
+    invoke(e,b,maker,"com/vitorpamplona/mls/group/MlsGroup\x24Companion","restore","(Lcom/vitorpamplona/mls/group/MlsGroupState;Lcom/vitorpamplona/mls/group/MlsGroupPolicy;)Lcom/vitorpamplona/mls/group/MlsGroup;",[decoded,policy])
+}
+
+fn stage_matches(e: u64,b: u64,g: u64,bytes: u64) -> bool needs { Java,std.Unsafe } {
+    let s = invoke(e,b,g,"com/vitorpamplona/mls/group/MlsGroup","saveState","()Lcom/vitorpamplona/mls/group/MlsGroupState;",[0u64])
+    if s == 0 { return false }
+    let staged = invoke(e,b,s,"com/vitorpamplona/mls/group/MlsGroupState","getPendingCommit","()Lcom/vitorpamplona/mls/group/StagedCommitState;",[0u64])
+    if staged == 0 { return false }
+    let result = invoke(e,b,staged,"com/vitorpamplona/mls/group/StagedCommitState","getResult","()Lcom/vitorpamplona/mls/messages/CommitResult;",[0u64])
+    result != 0 && receipt_equal(e,b,frame(e,b,result),bytes)
+}
+
+fn journal_run(e: u64,b: u64,mode: str) -> u8 needs { Native,Java,std.Unsafe,std.sys.Host } {
+    // The runner creates this empty lock file once. No fallback to a new store.
+    let lock = journal_file("writer.lock",false)
+    if lock == 18446744073709551615 { return 185 }
+    defer { let _ = Native.close(lock) }
+    let decision = journal_file("decision.bin",false)
+    if decision != 18446744073709551615 {
+        let _ = Native.close(decision)
+        if mode != "jverify" { return 186 }
+    } else {
+        if Native.last_error() != 2 || mode == "jverify" { return 187 }
+    }
+    if mode == "jseed" { return welcome_trial(e,b,false,true,false,"seed") }
+    let p = Native.alloc(64,65600)
+    if p == 0 { return 182 }
+    defer {
+        for i in 0..65600 { put(p+i,0) }
+        let _ = Native.release(p)
+    }
+    let group = "com/vitorpamplona/mls/group/MlsGroup"
+    let c = lookup(e,b,group)
+    let pending = method(e,b,c,"getHasPendingCommit","()Z",false)
+    let epoch = method(e,b,c,"getEpoch","()J",false)
+    let merge = method(e,b,c,"mergePendingCommit","()V",false)
+    let decrypt = method(e,b,c,"decryptOrNull","([B)Lcom/vitorpamplona/mls/group/DecryptedMessage;",false)
+    if pending == 0 || epoch == 0 || merge == 0 || decrypt == 0 { return 188 }
+    let tag = Java.array(table(e,176),e,8)
+    if failed(e) || tag == 0 { return 189 }
+    let label = cstr(b+1200,"W0-DUR-1")
+    Java.byte_region(table(e,208),e,tag,0,8,label)
+    if failed(e) { return 190 }
+    if mode == "jreply" {
+        // Never regenerate an existing reply, including after partial write.
+        let exists = journal_file("reply.bin",false)
+        if exists != 18446744073709551615 {
+            let _ = Native.close(exists)
+            return 191
+        }
+        if Native.last_error() != 2 { return 192 }
+        let status = journal_load(e,p,"peer.bin")
+        if status != 0 { return status }
+        let peer = trial_restore(e,b,read(p+32))
+        if peer == 0 || !matches_state(e,peer,pending,epoch,0,2) || welcome_int(e,b,peer,group,"getLeafIndex") != 1 { return 193 }
+        let reply = invoke(e,b,peer,group,"encrypt","([B[BI)[B",[read(p+40),tag,0u64])
+        if reply == 0 { return 194 }
+        return journal_write(e,b,"reply.bin",peer,reply)
+    }
+    let status = journal_load(e,p,"pending.bin")
+    if status != 0 { return status }
+    let bytes = read(p+40)
+    let sender = trial_restore(e,b,read(p+32))
+    if sender == 0 || !matches_state(e,sender,pending,epoch,1,1) || !stage_matches(e,b,sender,bytes) { return 195 }
+    if mode == "jinspect" { return 0 }
+    let loaded = journal_load(e,p,"reply.bin")
+    if loaded != 0 { return loaded }
+    let reply = read(p+40)
+    if mode == "jverify" {
+        let done = journal_load(e,p,"decision.bin")
+        if done != 0 { return done }
+        if !receipt_equal(e,b,reply,read(p+40)) { return 196 }
+        let final_group = trial_restore(e,b,read(p+32))
+        if final_group == 0 || !matches_state(e,final_group,pending,epoch,0,2) || welcome_int(e,b,final_group,group,"getLeafIndex") != 0 { return 197 }
+        write(b+1024,reply)
+        let replay = Java.object(table(e,36),e,final_group,decrypt,b+1024)
+        if failed(e) || replay != 0 { return 198 }
+        return 0
+    }
+    // Only a private sender copy advances here. The pending record stays intact.
+    Java.action(table(e,63),e,sender,merge,0)
+    if failed(e) || !matches_state(e,sender,pending,epoch,0,2) { return 199 }
+    if mode == "jreject" {
+        let wrong = cstr(b+1200,"W0-ACK-1")
+        Java.byte_region(table(e,208),e,tag,0,8,wrong)
+        if failed(e) { return 200 }
+    }
+    let checked = verify_peer_reply(e,b,sender,decrypt,reply,bytes,tag)
+    if checked != 0 { return checked }
+    if mode == "jreject" { return 201 }
+    let grant = TrialAuthority { device: 12, revision: 7, expiry: 200, unlocked: true, current: true, member: true, may_send: true, revoked: false }
+    if !may_start(grant,100,7,12,true) { return 202 }
+    if mode == "jrevoke" { grant.revoked = true }
+    if !may_start(grant,101,7,12,true) { return 203 }
+    if mode != "jbefore" && mode != "jafter" { return 204 }
+    let stage = if mode == "jbefore" { "early.tmp" } else { "late.tmp" }
+    let saved = journal_write(e,b,stage,sender,reply)
+    if saved != 0 { return saved }
+    if mode == "jbefore" {
+        let _ = Native.terminate(Native.process(),211)
+        return 205
+    }
+    let from = std.sys.utf8_to_utf16_nul("D:/IRIS/Torus-W0/w310/state/late.tmp")
+    let dest = std.sys.utf8_to_utf16_nul("D:/IRIS/Torus-W0/w310/state/decision.bin")
+    // Same directory, write through, never replace an existing decision.
+    if Native.publish(from.view_of(),dest.view_of(),8) == 0 { return 206 }
+    let _ = Native.terminate(Native.process(),212)
+    207
+}

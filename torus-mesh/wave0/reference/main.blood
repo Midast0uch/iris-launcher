@@ -1,0 +1,65 @@
+namespace reference
+
+// External reference only. No Torus input, command arguments, stores or imports of IRIS.
+// The sole input to the installed legacy provider is the public KAT count zero.
+extern service Ref {
+    fn init() = "Py_Initialize"
+    fn finish() -> i32 = "Py_FinalizeEx"
+    fn module(@ptr name: [u8]) -> u64 = "PyImport_ImportModule"
+    fn attr(obj: u64, @ptr name: [u8]) -> u64 = "PyObject_GetAttrString"
+    fn bytes(@ptr data: [u8], n: u64) -> u64 = "PyBytes_FromStringAndSize"
+    fn call(obj: u64, arg: u64) -> u64 = "PyObject_CallOneArg"
+    fn invoke(obj: u64) -> u64 = "PyObject_CallNoArgs"
+    fn item(obj: u64, index: u64) -> u64 = "PyTuple_GetItem"
+    fn size(obj: u64) -> i64 = "PyBytes_Size"
+    fn raw(obj: u64) -> u64 = "PyBytes_AsString"
+    fn drop_ref(obj: u64) = "Py_DecRef"
+    fn open(mut h: u64, @ptr name: [u16], implementation: u64, flags: u32) -> i32 = "BCryptOpenAlgorithmProvider"
+    fn close(h: u64, flags: u32) -> i32 = "BCryptCloseAlgorithmProvider"
+    fn hash(h: u64, secret: u64, size: u32, data: u64, n: u32, @ptr mut digest: [u8], len: u32) -> i32 = "BCryptHash"
+}
+fn check() -> u8 needs { Ref } {
+    let seed: [u8;48] = [6,21,80,35,77,21,140,94,201,85,149,254,4,239,122,37,118,127,46,36,204,43,196,121,208,157,134,220,154,188,253,231,5,106,140,38,111,158,249,126,208,133,65,219,210,225,255,161]
+    let expected: [u8;32] = [33,221,7,56,246,241,213,244,141,105,86,156,153,185,181,234,160,23,13,40,74,166,200,96,110,72,216,123,243,191,162,240]
+    let m = Ref.module("dilithium_py.dilithium\x00")
+    if m == 0 { return 1 }
+    defer { Ref.drop_ref(m) }
+    let d = Ref.attr(m,"Dilithium3\x00")
+    if d == 0 { return 2 }
+    defer { Ref.drop_ref(d) }
+    let set_seed = Ref.attr(d,"set_drbg_seed\x00")
+    if set_seed == 0 { return 3 }
+    defer { Ref.drop_ref(set_seed) }
+    let b = Ref.bytes(seed[0..48],48)
+    if b == 0 { return 4 }
+    defer { Ref.drop_ref(b) }
+    let ok = Ref.call(set_seed,b)
+    if ok == 0 { return 5 }
+    defer { Ref.drop_ref(ok) }
+    let gen = Ref.attr(d,"keygen\x00")
+    if gen == 0 { return 6 }
+    defer { Ref.drop_ref(gen) }
+    let keys = Ref.invoke(gen)
+    if keys == 0 { return 7 }
+    defer { Ref.drop_ref(keys) }
+    let pk = Ref.item(keys,0)
+    if pk == 0 || Ref.size(pk) != 1952 { return 8 }
+    let ptr = Ref.raw(pk)
+    if ptr == 0 { return 9 }
+    let name = std.sys.utf8_to_utf16_nul("SHA256")
+    let h = 0u64
+    if Ref.open(mut h,name.view_of(),0,0) != 0 { return 10 }
+    defer { let _ = Ref.close(h,0) }
+    let fp = [0u8;32]
+    if Ref.hash(h,0,0,ptr,1952,mut fp[0..32],32) != 0 { return 11 }
+    for i in 0..32 { if fp[i] != expected[i] { return 12 } }
+    0
+}
+pub fn main() -> u8 {
+    provide { Ref } {
+        Ref.init()
+        let result = check()
+        if Ref.finish() != 0 { return 13 }
+        result
+    }
+}

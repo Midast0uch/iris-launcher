@@ -1,0 +1,80 @@
+namespace continuity
+
+// Disposable Windows provider key. Never export a private key. Each run
+// models a single enrollment and keeps the verifier's head in memory.
+extern service Cng {
+    fn generate(alg: u64,mut key: u64,bits: u32,flags: u32) -> i32 = "BCryptGenerateKeyPair"
+    fn finish(key: u64,flags: u32) -> i32 = "BCryptFinalizeKeyPair"
+    fn public_blob(key: u64,base: u64,@ptr kind: [u16],@ptr mut body: [u8],size: u32,mut n: u32,flags: u32) -> i32 = "BCryptExportKey"
+    fn load(alg: u64,base: u64,@ptr kind: [u16],mut key: u64,@ptr body: [u8],n: u32,flags: u32) -> i32 = "BCryptImportKeyPair"
+    fn destroy(key: u64) -> i32 = "BCryptDestroyKey"
+    fn sign(key: u64,pad: u64,@ptr digest: [u8],n: u32,@ptr mut sig: [u8],size: u32,mut used: u32,flags: u32) -> i32 = "BCryptSignHash"
+    fn verify(key: u64,pad: u64,@ptr digest: [u8],n: u32,@ptr sig: [u8],size: u32,flags: u32) -> i32 = "BCryptVerifySignature"
+}
+
+struct Witness { hash: u64, signer: u64, verifier: u64 }
+
+// Fixed test scope. Each record commits to the same three predecessor
+// artifacts and the approved candidate. The phase fixes generation 0 or 1.
+fn measure(hash: u64,complete: bool) -> str needs { Trial,std.sys.Host } {
+    let digest = [0u8;32]
+    let store = if complete { "witness" } else { "stale" }
+    if fingerprint(hash,store,"v3",mut digest[0..32]) != 0 { return "" }
+    let value: str = ""
+    std.enc.push_hex(mut value,digest[0..32],32)
+    if complete && value == "d3c152b0f865528cd1dac3b5611f59af663178786665897165917d5b449c65f4" { return "1F$value" }
+    if !complete && value == "1f2b65a789a5375dd05187dca414651a8179ed87a583e850595be16d13e5318f" { return "0R$value" }
+    ""
+}
+
+fn response_hash(hash: u64,nonce: str,head: str,mut out: [u8]) -> bool needs { Trial } {
+    if nonce.len != 32 || head.len != 66 { return false }
+    let frame = "TRS47V01$nonce$head"
+    Trial.hash(hash,0,0,frame,frame.len.to_u32(),mut out,32) == 0
+}
+
+// Check authentication and the separately retained head, in that order.
+fn check_response(w: Witness,nonce: str,head: str,retained: str,sig: [u8]) -> u8 needs { Trial,Cng } {
+    let bytes = [0u8;32]
+    if !response_hash(w.hash,nonce,head,mut bytes[0..32]) { return 1 }
+    if Cng.verify(w.verifier,0,bytes[0..32],32,sig,64,0) != 0 { return 2 }
+    if retained.len != 66 || retained != head { return 3 }
+    0
+}
+
+fn challenge_head(w: Witness,nonce: str,head: str,retained: str,old: str) -> u8 needs { Trial,Cng } {
+    let bytes = [0u8;32]
+    let signature = [0u8;64]
+    let used = 0u32
+    if !response_hash(w.hash,nonce,head,mut bytes[0..32]) { return 50 }
+    if Cng.sign(w.signer,0,bytes[0..32],32,mut signature[0..64],64,mut used,0) != 0 || used != 64 { return 51 }
+    if old.len == 32 && check_response(w,old,head,retained,signature[0..64]) != 2 { return 52 }
+    if check_response(w,nonce,head,"",signature[0..64]) != 3 { return 53 }
+    // Negative control. If the verifier's memory also rewinds, the very
+    // same signed reply matches again. No authorization follows from this.
+    if head != retained && check_response(w,nonce,head,head,signature[0..64]) != 0 { return 54 }
+    check_response(w,nonce,head,retained,signature[0..64])
+}
+
+fn session() -> u8 needs { Trial,Cng,std.sys.Host } fails { std.sys.IoError } {
+    let alg = 0u64
+    let hash = 0u64
+    let sha = std.sys.utf8_to_utf16_nul("SHA256")
+    let ec = std.sys.utf8_to_utf16_nul("ECDSA_P256")
+    let kind = std.sys.utf8_to_utf16_nul("ECCPUBLICBLOB")
+    if Trial.open(mut hash,sha.view_of(),0,0) != 0 { return 60 }
+    defer { let _ = Trial.release(hash,0) }
+    if Trial.open(mut alg,ec.view_of(),0,0) != 0 { return 61 }
+    defer { let _ = Trial.release(alg,0) }
+    let key = 0u64
+    if Cng.generate(alg,mut key,256,0) != 0 { return 62 }
+    defer { let _ = Cng.destroy(key) }
+    if Cng.finish(key,0) != 0 { return 63 }
+    let blob = [0u8;72]
+    let used = 0u32
+    if Cng.public_blob(key,0,kind.view_of(),mut blob[0..72],72,mut used,0) != 0 || used != 72 { return 64 }
+    let verifier = 0u64
+    if Cng.load(alg,0,kind.view_of(),mut verifier,blob[0..72],72,0) != 0 { return 65 }
+    defer { let _ = Cng.destroy(verifier) }
+    exercise(Witness { hash,signer:key,verifier })?
+}

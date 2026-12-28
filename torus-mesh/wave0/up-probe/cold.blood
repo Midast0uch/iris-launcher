@@ -1,0 +1,58 @@
+namespace wirecheck
+
+// Disposable process-restart test. One private, single-use pipe per endpoint.
+// Only a random fixture database key, suffix, group ID and two public pins
+// survive process exit. No account, enrollment grant or device signer crosses.
+fn restore_chat(core: u64,h: u64,sponsor: bool,frame: u64) -> u8 needs { Api,Reply,std.Unsafe } {
+    let s = h+16
+    for i in 0..36 { put(h+320+i,byte(frame+40+i)) }
+    let id = if sponsor { 1u64 } else { 2u64 }
+    let ctx = start_tx(core,h)
+    if done(Api.init_mls(Api.ctx(ctx,s),who(id,s),h+49),h) != 0 { return 161 }
+    if !at_epoch(ctx,h,2) || !roster(ctx,h) || !eq_bytes(h+400,frame+76,43) || !eq_bytes(h+448,frame+119,43) { return 162 }
+    if close_tx(h,false) != 0 || !history_off(core,h) { return 163 }
+    if sponsor {
+        put(h+363,32)
+        if Api.random(0,h+364,32,2) != 0 || !send_proof(core,h) { return 164 }
+        return verify_proof(core,h,2)
+    }
+    let received = verify_proof(core,h,1)
+    if received != 0 { return received }
+    if !send_proof(core,h) { return 165 }
+    0
+}
+
+fn cold_chat(h: u64,sponsor: bool,saving: bool,channel: u64,loss: bool) -> u8 needs { Api,Reply,std.Unsafe } {
+    if channel == 0 { return 166 }
+    defer { let _ = Api.close(channel) }
+    let frame = Api.alloc(64,168)
+    if frame == 0 { return 167 }
+    defer {
+        for i in 0..21 { write(frame+8*i,0) }
+        let _ = Api.release(frame)
+    }
+    let n = 0u32
+    if saving {
+        if Api.random(0,frame,40,2) != 0 { return 168 }
+    } else if Api.pipe_read(channel,frame,162,mut n,0) == 0 || n != 162 { return 169 }
+    let name = read(frame+32)
+    let side = if sponsor { "a" } else { "b" }
+    let path = "D:\\IRIS\\Torus-W0\\up-probe\\$side\\db-$name.db"
+    let db = open_db(path,frame,h,h+16)
+    if status_code(h+16) != 0 || db == 0 { return 170 }
+    let core = Api.core(db,h+16)
+    if status_code(h+16) != 0 || core == 0 { return 171 }
+    let result = if loss && saving { loss_trial(core,h,sponsor) } else if loss { renew_local(core,h,frame) } else if saving { attempt(core,h,sponsor,3) } else { restore_chat(core,h,sponsor,frame) }
+    Api.free_core(core,h+16)
+    if result != 0 { return result }
+    if status_code(h+16) != 0 || read(h+136) != 1 { return 172 }
+    if saving {
+        for i in 0..36 { put(frame+40+i,byte(h+320+i)) }
+        for i in 0..43 {
+            put(frame+76+i,byte(h+400+i))
+            put(frame+119+i,byte(h+448+i))
+        }
+        if Api.pipe_write(channel,frame,162,mut n,0) == 0 || n != 162 { return 173 }
+    }
+    0
+}

@@ -1,0 +1,9 @@
+Package {
+    name: "reference"
+    version: "0.1.0"
+    entry: "reference.main"
+    ffi: Ffi {
+        symbols: ["Py_Initialize","Py_FinalizeEx","PyImport_ImportModule","PyObject_GetAttrString","PyBytes_FromStringAndSize","PyObject_CallOneArg","PyObject_CallNoArgs","PyTuple_GetItem","PyBytes_Size","PyBytes_AsString","Py_DecRef","BCryptOpenAlgorithmProvider","BCryptCloseAlgorithmProvider","BCryptHash"]
+        windows: Link { lib_dirs: ["vendor"], libs: ["python313","bcrypt"] }
+    }
+}

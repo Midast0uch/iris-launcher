@@ -1,0 +1,9 @@
+Package {
+    name: "observer"
+    version: "0.1.0"
+    entry: "observer.main"
+    ffi: Ffi {
+        symbols: ["BCryptGenRandom","BCryptOpenAlgorithmProvider","BCryptCloseAlgorithmProvider","BCryptHash","BCryptImportKeyPair","BCryptDestroyKey","BCryptVerifySignature","CryptDecodeObjectEx","CryptEncodeObjectEx"]
+        windows: Link { libs: ["bcrypt","crypt32"] }
+    }
+}

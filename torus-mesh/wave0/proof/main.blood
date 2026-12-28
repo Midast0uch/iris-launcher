@@ -1,0 +1,125 @@
+namespace vault
+
+// CT-18 disposable channel. Locked state permits only account-scoped status.
+@derive(std.Json)
+pub struct Request { pub session: str, pub seq: u64, pub account: str, pub op: str }
+
+fn decide(line: str, session: str, seq: u64, permitted: bool) -> str {
+    let req = std.json.decode<Request>(line) catch { std.json.Bad { .. } => return "malformed\n" }
+    if !permitted { return "caller\n" }
+    if req.session != session { return "stale\n" }
+    if req.seq != seq { return "replay\n" }
+    if req.account != "fixture" { return "account\n" }
+    if req.op != "status" { return "denied\n" }
+    "locked\n"
+}
+
+fn receive() -> str needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let buf = std.bytes.Bytes.new()
+    while buf.len() < 512 {
+        if std.sys.Stdio.read_in(mut buf)? == 0 { return "" }
+        let text = buf.to_str() ?? ""
+        if text.ends_with("\n") { return text }
+    }
+    ""
+}
+
+// An independent child receives only a pipe challenge. Each exchange is synchronous.
+fn peer() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let header = receive()?
+    if header.len() < 2 { return 10 }
+    let session = header.trim()
+    let good = "{\"session\":\"$session\",\"seq\":1,\"account\":\"fixture\",\"op\":\"status\"}\n"
+    std.sys.Stdio.write_out(good)?
+    if receive()? == "caller\n" { return 11 }
+    let frames = [
+        good,
+        "{\"session\":\"old\",\"seq\":3,\"account\":\"fixture\",\"op\":\"status\"}\n",
+        "{\"session\":\"$session\",\"seq\":4,\"account\":\"other\",\"op\":\"status\"}\n",
+        "{\"session\":\"$session\",\"seq\":5,\"account\":\"fixture\",\"op\":\"sign\"}\n",
+        "bad\n",
+        "{\"session\":\"$session\",\"seq\":7,\"account\":\"fixture\",\"op\":\"status\"}\n"
+    ]
+    for frame in frames {
+        std.sys.Stdio.write_out(frame)?
+        if receive()? == "" { return 12 }
+    }
+    if receive()? != "" { return 13 }
+    0
+}
+
+fn exchange(mut child: std.sys.IoChild, session: str, permitted: bool) -> bool needs { std.sys.Host } fails { std.sys.IoError } {
+    child.write_all("$session\n")?
+    let expected = ["locked\n", "replay\n", "stale\n", "account\n", "denied\n", "malformed\n", "locked\n"]
+    for i in 0..expected.len() {
+        let buf = std.bytes.Bytes.new()
+        loop {
+            if child.read_stdout_some(mut buf)? == 0 || buf.len() > 512 { return false }
+            let line = buf.to_str() ?? ""
+            if line.ends_with("\n") {
+                let result = decide(line, session, i + 1, permitted)
+                child.write_all(result)?
+                std.sys.Stdio.write_out(result)?
+                if !permitted { return result == "caller\n" }
+                if result != expected[i] { return false }
+                break
+            }
+        }
+    }
+    true
+}
+
+fn launch(permitted: bool) -> u8 needs { std.sys.Host } fails { std.sys.IoError } {
+    let raw = std.sys.Random.bytes(16) catch { std.os.Errno { .. } => return 20 }
+    let a = std.bytes.load_u64_le(raw.view_of(), 0)
+    let b = std.bytes.load_u64_le(raw.view_of(), 8)
+    let cmd = std.sys.command("D:\\IRIS\\Torus-W0\\proof\\vault.exe")
+    std.sys.arg(mut cmd, "peer")
+    std.sys.timeout(mut cmd, 5000000000)
+    let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
+    let passed = exchange(mut child, "$a-$b", permitted) catch {
+        e => { child.abort(); fail e }
+    }
+    if !passed { child.abort(); return 21 }
+    child.close_stdin()
+    let exit = child.wait()?
+    if permitted && exit is std.sys.Exit.Code { code: 0 } { return 0 }
+    if !permitted && exit is std.sys.Exit.Code { code: 11 } { return 0 }
+    22
+}
+
+fn run(args: Vec<str>) -> u8 needs { Rpc, Win, Auth, std.Unsafe, std.sys.Host } fails { std.sys.IoError } {
+    if args.len() > 0 && args[0] != "peer" && args[0] != "pair" {
+        return trial(args)?
+    }
+    if args.len() == 1 && args[0] == "peer" { return peer()? }
+    std.sys.Stdio.write_out("vault locked\n")?
+    if args.len() == 0 { return 0 }
+    if args.len() != 1 || args[0] != "pair" { return 2 }
+    let denied = launch(false)?
+    if denied != 0 { return denied }
+    launch(true)?
+}
+
+pub fn main() -> u8 {
+    provide { Rpc, Dual, Account, Sign, Win, Auth, Derive, Store, Legacy, std.Unsafe, std.sys.Host } {
+        let a = std.os.args()
+        if a.len() == 2 && a[0] == "dual" { return dual_fixture(0,0,false) }
+        if a.len() == 3 && (a[0] == "evidence" || a[0] == "bound") {
+            if !isolated() { return 90 }
+            let rx = a[1].parse_u64() ?? 0
+            let tx = a[2].parse_u64() ?? 0
+            if rx == 0 || tx == 0 { return 109 }
+            return dual_fixture(rx,tx,a[0] == "bound")
+        }
+        if a.len() == 2 && a[0] == "accounts" { return accounts() }
+        if a.len() == 2 && (a[0] == "signer" || a[0] == "verifier") { return sign_trial(a[0]) }
+        if a.len() == 2 && fixture_mode(a[0]) { return continuity(a[0]) }
+        if a.len() == 2 && (a[0] == "consent" || a[0] == "cancel" || a[0] == "absent" || a[0] == "preflight") {
+            return ceremony(a[0])
+        }
+        run(a) catch {
+            std.sys.IoError { kind, .. } => { std.sys.Stdio.eprintln(kind.message()); 1 }
+        }
+    }
+}

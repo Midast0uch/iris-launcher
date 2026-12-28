@@ -1,0 +1,72 @@
+namespace wirecheck
+
+// CT-32. The original room stays suspended. Only a separate ephemeral
+// pairing Welcome can leave the survivor. Both peer pins are test inputs.
+fn renew_local(core: u64,h: u64,frame: u64) -> u8 needs { Api,Reply,std.Unsafe } {
+    let s = h+16
+    for i in 0..36 { put(h+320+i,byte(frame+40+i)) }
+    for i in 0..43 { put(h+496+i,byte(frame+76+i)) }
+    let init = start_tx(core,h)
+    if done(Api.init_mls(Api.ctx(init,s),who(1,s),h+49),h) != 0 || !excluded(init,h) { return 191 }
+    if close_tx(h,false) != 0 || !history_off(core,h) { return 192 }
+    let credential = only_credential(core,h)
+    if credential == 0 { return 193 }
+    if Api.random(0,h+324,32,2) != 0 || eq_bytes(h+320,frame+40,36) { return 194 }
+    let ctx = start_tx(core,h)
+    if done(Api.create_group(Api.ctx(ctx,s),room(h),credential,lower("\x00")),h) != 0 { return 195 }
+    if !member_key(ctx,h,1,h+400) || !eq_bytes(h+400,h+496,43) || close_tx(h,false) != 0 { return 196 }
+    if !pipe_exact(true,h+496,43) || !pipe_exact(false,h+544,43) { return 197 }
+    if eq_bytes(h+544,h+496,43) || eq_bytes(h+544,frame+119,43) || !pipe_exact(true,h+320,36) { return 198 }
+    let result = sponsor_join(core,h,h+544,false,3)
+    if result != 0 { return result }
+    put(h+363,32)
+    if Api.random(0,h+364,32,2) != 0 || !send_proof(core,h) { return 199 }
+    let answer = verify_proof(core,h,3)
+    if answer != 0 { return answer }
+    let cleanup = start_tx(core,h)
+    if done(Api.wipe(Api.ctx(cleanup,s),room(h)),h) != 0 || close_tx(h,false) != 0 || !absent(core,h) { return 200 }
+    for i in 0..36 { put(h+320+i,byte(frame+40+i)) }
+    let final_tx = start_tx(core,h)
+    if !excluded(final_tx,h) || close_tx(h,false) != 0 || !history_off(core,h) { return 201 }
+    0
+}
+
+fn fresh_peer(core: u64,h: u64) -> u8 needs { Api,Reply,std.Unsafe } {
+    let s = h+16
+    let ctx = start_tx(core,h)
+    let key = setup(ctx,h,3)
+    if key == 0 { return 202 }
+    if done(Api.create_group(Api.ctx(ctx,s),room(h),Api.ref_copy(key,s),lower("\x00")),h) != 0 { return 203 }
+    if !member_key(ctx,h,3,h+496) { return 204 }
+    let kp = ptr_result(Api.make_package(Api.ctx(ctx,s),key,lower("\x00")),h)
+    if status_code(s) != 0 || kp == 0 { return 205 }
+    let packet = Api.serialized(kp,s)
+    if status_code(s) != 0 || close_tx(h,false) != 0 { return 206 }
+    if !pipe_exact(true,h+496,43) || !pipe_exact(false,h+544,43) { return 207 }
+    for i in 0..36 { put(h+640+i,byte(h+320+i)) }
+    if !pipe_exact(false,h+320,36) || !send_vec(move packet) { return 208 }
+    let joined = candidate_join(core,h,h+544,3)
+    if joined != 0 { return joined }
+    let proof = verify_proof(core,h,1)
+    if proof != 0 || !send_proof(core,h) { return 209 }
+    let cleanup = start_tx(core,h)
+    if done(Api.wipe(Api.ctx(cleanup,s),room(h)),h) != 0 { return 210 }
+    if done(Api.wipe(Api.ctx(cleanup,s),Api.id(copy_buf(h+640,36,s),s)),h) != 0 { return 211 }
+    if close_tx(h,false) != 0 || !absent(core,h) { return 212 }
+    for i in 0..36 { put(h+320+i,byte(h+640+i)) }
+    if !absent(core,h) { return 213 }
+    0
+}
+
+fn only_credential(core: u64,h: u64) -> u64 needs { Api,std.Unsafe } {
+    let b = data_result(Api.credentials(Api.clone_core(core,h+16)),h)
+    defer { dispose(move b) }
+    if status_code(h+16) != 0 || b.len != 12 || be(b.data,4) != 1 { return 0 }
+    be(b.data+4,8)
+}
+
+fn loss_trial(core: u64,h: u64,sponsor: bool) -> u8 needs { Api,Reply,std.Unsafe } {
+    let paired = attempt(core,h,sponsor,0)
+    if paired != 0 { return paired }
+    if sponsor { remove_old(core,h) } else { return_offline(core,h) }
+}

@@ -1,0 +1,153 @@
+namespace vault
+
+// Fixed disposable paths. All SQL is local and constant. No live IRIS path.
+extern service Store {
+    fn open(@ptr file: [u8], mut db: u64, flags: i32, vfs: u64) -> i32 = "sqlite3_open_v2"
+    fn key(db: u64, @ptr bytes: [u8], n: i32) -> i32 = "sqlite3_key"
+    fn exec(db: u64, @ptr sql: [u8], callback: u64, data: u64, error: u64) -> i32 = "sqlite3_exec"
+    fn prepare(db: u64, @ptr sql: [u8], size: i32, mut stmt: u64, tail: u64) -> i32 = "sqlite3_prepare_v2"
+    fn step(stmt: u64) -> i32 = "sqlite3_step"
+    fn column(stmt: u64, index: i32) -> i32 = "sqlite3_column_int"
+    fn text(stmt: u64, index: i32) -> u64 = "sqlite3_column_text"
+    fn bytes(stmt: u64, index: i32) -> i32 = "sqlite3_column_bytes"
+    fn finalize(stmt: u64) -> i32 = "sqlite3_finalize"
+    fn close(db: u64) -> i32 = "sqlite3_close"
+    fn copy(@ptr src: [u16], @ptr dst: [u16], exclusive: i32) -> i32 = "CopyFileW"
+    fn move_file(@ptr src: [u16], @ptr dst: [u16], flags: u32) -> i32 = "MoveFileExW"
+}
+
+fn query(db: u64, sql: str) -> i32 needs { Store } {
+    let stmt = 0u64
+    if Store.prepare(db,sql,sql.len().to_i32(),mut stmt,0) != 0 { return -1 }
+    defer { let _ = Store.finalize(stmt) }
+    if Store.step(stmt) != 100 { return -2 }
+    let answer = Store.column(stmt,0)
+    if Store.step(stmt) != 101 { return -3 }
+    answer
+}
+
+fn connect(path: str, key: [u8], flags: i32, mut db: u64) -> bool needs { Store, Legacy } {
+    if key.len != 32 { return false }
+    let name = "$path\x00"
+    if Store.open(name,mut db,flags,0) != 0 { return false }
+    let alphabet: [u8] = "0123456789abcdef"
+    let raw = [0u8;67]
+    defer { Legacy.clear(mut raw[0..67],67) }
+    raw[0] = 120
+    raw[1] = 39
+    for i in 0..32 {
+        raw[2+2*i] = alphabet[(key[i] >> 4).to_u64()]
+        raw[3+2*i] = alphabet[(key[i] & 15).to_u64()]
+    }
+    raw[66] = 39
+    if Store.key(db,raw[0..67],67) != 0 { return false }
+    Store.exec(db,"PRAGMA cipher_page_size=4096;\x00",0,0,0) == 0
+}
+
+fn check_rows(db: u64, hash: u64) -> bool needs { Store, Auth, std.Unsafe } {
+    let sql = "SELECT group_concat(entry,'|') FROM (SELECT id||':'||value AS entry FROM memory ORDER BY id)"
+    let stmt = 0u64
+    if Store.prepare(db,sql,sql.len().to_i32(),mut stmt,0) != 0 { return false }
+    defer { let _ = Store.finalize(stmt) }
+    if Store.step(stmt) != 100 { return false }
+    let p = Store.text(stmt,0)
+    if p == 0 || Store.bytes(stmt,0) != 31 { return false }
+    let input = [0u8;31]
+    for i in 0..31 { input[i] = b8(p+i) }
+    let actual = [0u8;32]
+    if !digest(hash,input[0..31],mut actual[0..32]) { return false }
+    let expected: [u8;32] = [20,215,206,214,249,46,77,199,154,106,170,46,41,150,116,56,27,219,81,159,182,197,150,155,34,80,70,189,158,197,37,194]
+    for i in 0..32 { if actual[i] != expected[i] { return false } }
+    true
+}
+
+fn check_export(path: str) -> bool needs { Store, Legacy } {
+    // Existing IRIS test_memory_encryption_roundtrip_contract.py fixture.
+    let db = 0u64
+    defer { if db != 0 { let _ = Store.close(db) } }
+    let key = [0u8;32]
+    for i in 0..32 { key[i] = i.to_u8() }
+    if !connect(path,key[0..32],1,mut db) { return false }
+    query(db,"SELECT count(*) FROM t WHERE v='kept'") == 1
+}
+
+fn validate(hash: u64, path: str, key: [u8], revision: i32) -> u8 needs { Store, Legacy, Auth, std.Unsafe } {
+    let db = 0u64
+    defer { if db != 0 { let _ = Store.close(db) } }
+    if !connect(path,key,1,mut db) { return 190 }
+    if query(db,"SELECT count(*) FROM sqlite_master") < 1 { return 191 }
+    if !check_rows(db,hash) { return 222 }
+    if query(db,"PRAGMA user_version") != revision { return 192 }
+    if query(db,"SELECT count(*) FROM memory WHERE (id=1 AND value='synthetic-one') OR (id=2 AND value='synthetic-two')") != 2 { return 193 }
+    if query(db,"SELECT count(*) FROM memory") != 2 { return 194 }
+    if query(db,"PRAGMA application_id") != 73109 { return 195 }
+    0
+}
+
+fn create_store(path: str, key: [u8]) -> u8 needs { Win, Store, Legacy } {
+    if readable(path) != 2 { return 196 }
+    let db = 0u64
+    defer { if db != 0 { let _ = Store.close(db) } }
+    if !connect(path,key,6,mut db) { return 197 }
+    if Store.exec(db,"PRAGMA journal_mode=WAL; BEGIN IMMEDIATE; PRAGMA application_id=73109; PRAGMA user_version=1; CREATE TABLE memory(id INTEGER PRIMARY KEY,value TEXT); INSERT INTO memory VALUES(1,'synthetic-one'),(2,'synthetic-two'); COMMIT; PRAGMA wal_checkpoint(TRUNCATE);\x00",0,0,0) != 0 { return 198 }
+    0
+}
+
+fn stage_copy(hash: u64, path: str, key: [u8], interrupt: bool) -> u8 needs { Win, Store, Legacy, Auth, std.Unsafe } {
+    let db = 0u64
+    defer { if db != 0 { let _ = Store.close(db) } }
+    if !connect(path,key,2,mut db) { return 199 }
+    if query(db,"PRAGMA user_version") != 1 { return 200 }
+    if !check_rows(db,hash) { return 233 }
+    if interrupt {
+        let pages = query(db,"PRAGMA page_count")
+        if pages <= 0 || query(db,"PRAGMA max_page_count=$pages") != pages { return 201 }
+        if Store.exec(db,"INSERT INTO memory VALUES(3,zeroblob(65536));\x00",0,0,0) != 13 { return 202 }
+        if Store.exec(db,"BEGIN IMMEDIATE; PRAGMA user_version=2; UPDATE memory SET value='interrupted';\x00",0,0,0) != 0 { return 203 }
+        Win.report(211)
+        return 204
+    }
+    if Store.exec(db,"BEGIN IMMEDIATE; PRAGMA user_version=2; COMMIT; PRAGMA wal_checkpoint(TRUNCATE);\x00",0,0,0) != 0 { return 205 }
+    0
+}
+
+fn store_trial(mode: str, hash: u64, key: [u8], wrong: [u8]) -> u8 needs { Win, Store, Legacy, Auth, std.Unsafe } {
+    let base = "D:\\IRIS\\Torus-W0\\proof\\trial01\\"
+    if !check_export("${base}export.db") { return 223 }
+    let origin = "${base}original.db"
+    let stage = "${base}staged.db"
+    let active = "${base}active.db"
+    let src = std.sys.utf8_to_utf16_nul(origin)
+    let tmp = std.sys.utf8_to_utf16_nul(stage)
+    let dst = std.sys.utf8_to_utf16_nul(active)
+    if mode == "setup" {
+        if readable(active) != 2 || readable(stage) != 2 { return 206 }
+        let err = create_store(origin,key)
+        if err != 0 { return err }
+    }
+    let original = validate(hash,origin,key,1)
+    if original != 0 { return original }
+    if mode == "setup" {
+        if validate(hash,origin,wrong,1) != 191 { return 207 }
+        if Store.copy(src.view_of(),tmp.view_of(),1) == 0 { return 208 }
+        return stage_copy(hash,stage,key,true)
+    }
+    if mode == "resume" {
+        if readable(active) != 2 { return 209 }
+        let err = stage_copy(hash,stage,key,false)
+        if err != 0 { return err }
+        if validate(hash,stage,key,2) != 0 { return 210 }
+        if Store.move_file(tmp.view_of(),dst.view_of(),8) == 0 { return 212 }
+        Win.report(213)
+        return 214
+    }
+    if mode == "rollback" {
+        if validate(hash,active,key,2) != 0 { return 215 }
+        if Store.copy(src.view_of(),tmp.view_of(),1) == 0 { return 216 }
+        if validate(hash,stage,key,1) != 0 { return 217 }
+        if Store.move_file(tmp.view_of(),dst.view_of(),9) == 0 { return 218 }
+        return 0
+    }
+    if mode == "restart" { return validate(hash,active,key,1) }
+    219
+}

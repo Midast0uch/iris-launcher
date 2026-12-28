@@ -1,0 +1,88 @@
+namespace mac_witness
+
+// Disposable Darwin CT-50 ledger. Both names are fixed single path components.
+// Keep the variadic boundary on open/openat/fcntl for the Apple arm64 ABI.
+extern service LedgerOS {
+    fn mkdir(path: std.ffi.CStr,mode: u16) -> i32 = "mkdir"
+    fn directory(path: std.ffi.CStr,flags: i32,...mode: u32) -> i32 = "open"
+    fn child(dir: i32,path: std.ffi.CStr,flags: i32,...mode: u32) -> i32 = "openat"
+    fn lock(fd: i32,operation: i32) -> i32 = "flock"
+    fn attrs(fd: i32,@ptr request: [u32],@ptr mut result: [u32],bytes: u64,options: u64) -> i32 = "fgetattrlist"
+    fn uid() -> u32 = "geteuid"
+    fn read_at(fd: i32,@ptr mut buf: [u8],n: u64,offset: i64) -> i64 = "pread"
+    fn write(fd: i32,@ptr buf: [u8],n: u64) -> i64 = "write"
+    fn sync(fd: i32) -> i32 = "fsync"
+    fn control(fd: i32,cmd: i32,...arg: i32) -> i32 = "fcntl"
+    fn close(fd: i32) -> i32 = "close"
+}
+
+// Darwin sys/attr.h. Request returned attributes, object type, owner, mode
+// and extended security. Refuse any returned ACL. Files must have one link.
+// Packed words start with length and five returned masks. Both target ABIs
+// are little-endian. Never accept a missing field as a zero-valued result.
+fn ledger_size(fd: i32,dir: bool) -> i32 needs { LedgerOS } {
+    let file_mask = if dir { 0u32 } else { 513u32 }
+    let request = [5u32,2151841800u32,0u32,0u32,file_mask,0u32]
+    let result = [0u32;16]
+    if LedgerOS.attrs(fd,request[0..6],mut result[0..16],64,0) != 0 { return -1 }
+    if result[0] < 36 || result[0] > 64 || result[1] != 2147647496 || result[4] != file_mask { return -1 }
+    if result[7] != LedgerOS.uid() { return -1 }
+    let mode = result[8] & 4095
+    if dir {
+        if result[6] != 2 || mode != 448 { return -1 }
+        return 0
+    }
+    if result[0] < 48 || result[6] != 1 || mode != 384 || result[9] != 1 { return -1 }
+    if result[11] != 0 || result[10] > 1024 { return -1 }
+    result[10].to_i32()
+}
+
+fn open_ledger(create: bool,writable: bool) -> i32 needs { LedgerOS } {
+    if create && !writable { return -1 }
+    // O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC. Never reuse an enrollment.
+    let parent = LedgerOS.directory(c".",17826048,0)
+    if parent < 0 { return -1 }
+    defer { let _ = LedgerOS.close(parent) }
+    if create && LedgerOS.mkdir(c"torus-witness",448) != 0 { return -1 }
+    let dir = LedgerOS.child(parent,c"torus-witness",17826048,0)
+    if dir < 0 { return -1 }
+    defer { let _ = LedgerOS.close(dir) }
+    if ledger_size(dir,true) != 0 { return -1 }
+    // O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, plus O_RDWR | O_APPEND
+    // for writers and O_CREAT | O_EXCL for initial creation only.
+    let flags = 16777476i32
+    if writable { flags = flags | 10 }
+    if create { flags = flags | 2560 }
+    let fd = LedgerOS.child(dir,c"ledger.bin",flags,384)
+    if fd < 0 { return -1 }
+    // LOCK_EX | LOCK_NB also for a read-only inspection.
+    if LedgerOS.lock(fd,6) != 0 || ledger_size(fd,false) < 0 ||
+        (create && (LedgerOS.sync(dir) != 0 || LedgerOS.sync(parent) != 0)) {
+        let _ = LedgerOS.close(fd)
+        return -1
+    }
+    fd
+}
+
+// The caller must check the exact record length and format before use.
+fn read_ledger(fd: i32,mut out: [u8]) -> i32 needs { LedgerOS } {
+    let size = ledger_size(fd,false)
+    if size < 0 || size.to_u64() > out.len { return -1 }
+    if size != 0 && LedgerOS.read_at(fd,mut out[0..size.to_u64()],size.to_u64(),0) != size.to_i64() { return -1 }
+    let tail = [0u8;1]
+    if LedgerOS.read_at(fd,mut tail[0..1],1,size.to_i64()) != 0 { return -1 }
+    size
+}
+
+// A failed or short write is ambiguous. Never retry, truncate or recreate.
+fn append_ledger(fd: i32,data: [u8]) -> bool needs { LedgerOS } {
+    let before = ledger_size(fd,false)
+    if before < 0 || data.len == 0 || data.len > 1024-before.to_u64() { return false }
+    if LedgerOS.write(fd,data,data.len) != data.len.to_i64() { return false }
+    // F_FULLFSYNC. An unsupported filesystem cannot earn durability credit.
+    LedgerOS.control(fd,51,0) == 0 && ledger_size(fd,false) == before+data.len.to_i32()
+}
+
+fn close_ledger(fd: i32) -> bool needs { LedgerOS } {
+    LedgerOS.close(fd) == 0
+}

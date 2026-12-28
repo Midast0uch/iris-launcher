@@ -1,0 +1,9 @@
+Package {
+    name: "wirecheck"
+    version: "0.1.0"
+    entry: "wirecheck.main"
+    ffi: Ffi {
+        symbols: ["@indirect","LocalAlloc","LocalFree","CreateEventW","SetEvent","WaitForSingleObject","CloseHandle","GetCurrentProcess","OpenProcessToken","GetTokenInformation","ffi_core_crypto_ffi_rustbuffer_alloc","ffi_core_crypto_ffi_rustbuffer_free","uniffi_core_crypto_ffi_fn_init_callback_vtable_corecryptocommand","uniffi_core_crypto_ffi_fn_method_corecryptoffi_transaction_ffi","uniffi_core_crypto_ffi_fn_constructor_corecryptocancellationtoken_new","uniffi_core_crypto_ffi_fn_clone_corecryptocancellationtoken","uniffi_core_crypto_ffi_fn_method_corecryptocancellationtoken_cancel","uniffi_core_crypto_ffi_fn_method_corecryptoffi_transaction_ffi_cancellable","uniffi_core_crypto_ffi_fn_clone_corecryptoffi","uniffi_core_crypto_ffi_fn_method_corecryptocontext_set_data","uniffi_core_crypto_ffi_fn_method_corecryptocontext_get_data","ffi_core_crypto_ffi_rust_future_poll_void","ffi_core_crypto_ffi_rust_future_poll_rust_buffer","ffi_core_crypto_ffi_rust_future_complete_void","ffi_core_crypto_ffi_rust_future_complete_rust_buffer","ffi_core_crypto_ffi_rust_future_cancel_void","ffi_core_crypto_ffi_rust_future_free_void","ffi_core_crypto_ffi_rust_future_free_rust_buffer","wire_begin","wire_drop_command","wire_drop_task","BCryptGenRandom","uniffi_core_crypto_ffi_fn_func_version","uniffi_core_crypto_ffi_fn_constructor_databasekey_new","uniffi_core_crypto_ffi_fn_func_open_database","uniffi_core_crypto_ffi_fn_free_database","uniffi_core_crypto_ffi_fn_func_core_crypto_new","uniffi_core_crypto_ffi_fn_free_corecryptoffi","ffi_core_crypto_ffi_rust_future_poll_pointer","ffi_core_crypto_ffi_rust_future_complete_pointer","ffi_core_crypto_ffi_rust_future_cancel_pointer","ffi_core_crypto_ffi_rust_future_free_pointer","torus_wake"]
+        windows: Link { lib_dirs: ["vendor"], libs: ["core_crypto_ffi","kernel32","advapi32","bcrypt"] }
+    }
+}

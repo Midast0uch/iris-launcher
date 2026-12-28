@@ -1,0 +1,75 @@
+namespace bcstage
+
+// Pinned public MLS interoperability vectors only. No account or user data.
+fn input(e: u64,b: u64,row: std.json.DocNode,key: str) -> u64 needs { Java,std.Unsafe } fails { std.Malformed } {
+    let text = match row.get(key) {
+        .Some(field) => field.as_str() ?? "",
+        .None => "",
+    }
+    if text.len == 0 || text.len > 8000 { return 0 }
+    let bytes = std.text.from_hex(text)?
+    let data = bytes.view_of()
+    for i in 0..data.len { put(b+2048+i,data[i]) }
+    jbytes(e,b+2048,data.len)
+}
+
+fn decode_field(e: u64,b: u64,arr: u64,key: str,descriptor: str) -> u64 needs { Java,std.Unsafe } {
+    if arr == 0 { return 0 }
+    let frame = lookup(e,b,"org/bouncycastle/mls/codec/MLSMessage")
+    if arr == 0 || frame == 0 { return 0 }
+    let msg = invoke(e,b,0,"org/bouncycastle/mls/codec/MLSInputStream","decode","([BLjava/lang/Class;)Ljava/lang/Object;",[arr,frame])
+    if msg == 0 { return 0 }
+    let field = Java.method(table(e,94),e,frame,cstr(b,key),cstr(b+512,descriptor))
+    if failed(e) || field == 0 { return 0 }
+    let w = Java.field(table(e,95),e,msg,field)
+    if failed(e) { return 0 }
+    w
+}
+
+
+fn known(e: u64,b: u64,row: std.json.DocNode) -> u8 needs { Java,std.Unsafe } fails { std.Malformed } {
+    let cipher = "org/bouncycastle/mls/crypto/MlsCipherSuite"
+    let suite = invoke(e,b,0,cipher,"getSuite","(S)Lorg/bouncycastle/mls/crypto/MlsCipherSuite;",[1u64])
+    if suite == 0 { return 101 }
+    let hpke = invoke(e,b,suite,cipher,"getHPKE","()Lorg/bouncycastle/crypto/hpke/HPKE;",[0u64])
+    if hpke == 0 { return 102 }
+    let kp = decode_field(e,b,input(e,b,row,"key_package")?,"keyPackage","Lorg/bouncycastle/mls/codec/KeyPackage;")
+    let welcome = decode_field(e,b,input(e,b,row,"welcome")?,"welcome","Lorg/bouncycastle/mls/codec/Welcome;")
+    if kp == 0 || welcome == 0 { return 103 }
+    let node = invoke(e,b,kp,"org/bouncycastle/mls/codec/KeyPackage","getLeafNode","()Lorg/bouncycastle/mls/TreeKEM/LeafNode;",[0u64])
+    if node == 0 { return 104 }
+    let pubkey = invoke(e,b,node,"org/bouncycastle/mls/TreeKEM/LeafNode","getEncryptionKey","()[B",[0u64])
+    let enc = input(e,b,row,"encryption_priv")?
+    let init_sk = input(e,b,row,"init_priv")?
+    let sig_sk = input(e,b,row,"signature_priv")?
+    if pubkey == 0 || enc == 0 || init_sk == 0 || sig_sk == 0 { return 105 }
+    let leaf = invoke(e,b,hpke,"org/bouncycastle/crypto/hpke/HPKE","deserializePrivateKey","([B[B)Lorg/bouncycastle/crypto/AsymmetricCipherKeyPair;",[enc,pubkey])
+    if leaf == 0 { return 106 }
+    let map = invoke(e,b,0,"java/util/HashMap","<init>","()V",[0u64])
+    if map == 0 { return 60 }
+    let group = invoke(e,b,0,"org/bouncycastle/mls/protocol/Group","<init>","([BLorg/bouncycastle/crypto/AsymmetricCipherKeyPair;[BLorg/bouncycastle/mls/codec/KeyPackage;Lorg/bouncycastle/mls/codec/Welcome;Lorg/bouncycastle/mls/TreeKEM/TreeKEMPublicKey;Ljava/util/Map;Ljava/util/Map;)V",[init_sk,leaf,sig_sk,kp,welcome,0u64,map,map])
+    if group == 0 { return 61 }
+    let name = "org/bouncycastle/mls/protocol/Group"
+    let actual = invoke(e,b,group,name,"getEpochAuthenticator","()[B",[0u64])
+    let expected = input(e,b,row,"initial_epoch_authenticator")?
+    if copy_array(e,actual,b+2048) != 32 || copy_array(e,expected,b+6200) != 32 { return 107 }
+    for i in 0..32 { if byte(b+2048+i) != byte(b+6200+i) { return 108 } }
+    let extensions = invoke(e,b,group,name,"getExtensions","()Ljava/util/List;",[0u64])
+    let tree = invoke(e,b,group,name,"getTree","()Lorg/bouncycastle/mls/TreeKEM/TreeKEMPublicKey;",[0u64])
+    if extensions == 0 || tree == 0 { return 109 }
+    0
+}
+
+fn vectors(e: u64,b: u64) -> u8 needs { Java,std.Unsafe,std.sys.Fs } fails { std.sys.IoError,std.Malformed,std.json.Bad } {
+    let text = std.sys.Fs.read_text("D:/IRIS/Torus-W0/bc-187/passive-client-welcome.json")?
+    let doc = std.json.Doc.parse(text)?
+    for i in 0..2 {
+        let row = match doc.root().at(i) {
+            .Some(v) => v,
+            .None => { return 110 },
+        }
+        let result = known(e,b,row)?
+        if result != 0 { return result }
+    }
+    0
+}

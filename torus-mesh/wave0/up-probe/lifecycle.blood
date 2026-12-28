@@ -1,0 +1,83 @@
+namespace wirecheck
+
+// D57. Three single-member conversations pin the old, unrelated and target keys.
+fn check_rotation(core: u64,h: u64) -> u8 needs { Api,Reply,std.Unsafe } {
+    let s = h+16
+    let ctx = start_tx(core,h)
+    let target = 0u64
+    for i in 0..3 {
+        let r = if i == 0 { setup(ctx,h,1) } else {
+            let key = Api.basic(lower("\x00\x00\x00\x01"),who(1,s),s)
+            if key == 0 || status_code(s) != 0 { return 101 }
+            ptr_result(Api.enroll(Api.ctx(ctx,s),key),h)
+        }
+        if r == 0 || status_code(s) != 0 { return 102 }
+        if i == 2 { target = Api.ref_copy(r,s) }
+        put(h+324,i.to_u8())
+        if done(Api.create_group(Api.ctx(ctx,s),room(h),r,lower("\x00")),h) != 0 { return 103 }
+        if !member_key(ctx,h,1,h+400+i*48) { return 104 }
+        for j in 0..i { if eq_bytes(h+400+i*48,h+400+j*48,43) { return 105 } }
+    }
+    if close_tx(h,false) != 0 { return 106 }
+    let change = start_tx(core,h)
+    put(h+324,0)
+    if !member_key(change,h,1,h+544) || !eq_bytes(h+544,h+400,43) { return 107 }
+    if done(Api.rotate(Api.ctx(change,s),room(h),target),h) != 0 || read(h+48) != 3 { return 108 }
+    let bundle = Buffer { cap:read(h+56),len:read(h+64),data:read(h+72) }
+    defer { dispose(move bundle) }
+    if bundle.len < 10 { return 109 }
+    if byte(bundle.data) == 1 { Api.drop_welcome(be(bundle.data+1,8),s); return 110 }
+    if byte(bundle.data) != 0 || close_tx(h,false) != 0 { return 111 }
+    let verify = start_tx(core,h)
+    for k in 0..3 {
+        put(h+324,k.to_u8())
+        if !member_key(verify,h,1,h+544) { return 112 }
+        if k == 0 && eq_bytes(h+544,h+400,43) { return 113 }
+        if k == 1 && !eq_bytes(h+544,h+448,43) { return 114 }
+        if k != 1 && !eq_bytes(h+544,h+496,43) { return 115 }
+    }
+    if close_tx(h,false) != 0 || !history_off(core,h) { return 116 }
+    0
+}
+
+fn lifecycle() -> u8 needs { Api,Reply,std.Unsafe } {
+    let base = Api.alloc(64,640)
+    if base == 0 { return 65 }
+    defer { let _ = Api.release(base) }
+    write(base+256,Api.drop_command_ptr().raw())
+    write(base+264,Api.clone_slot_ptr().raw())
+    write(base+272,Api.begin_ptr().raw())
+    Api.install(base+256)
+    let table = Api.alloc(64,32)
+    if table == 0 { return 65 }
+    defer { let _ = Api.release(table) }
+    write(table,Api.release_ptr().raw())
+    write(table+8,Api.clone_slot_ptr().raw())
+    write(table+16,Api.bundle_ptr().raw())
+    write(table+24,Api.history_ptr().raw())
+    Api.transport(table)
+    let ver = Api.version(base+16)
+    let pinned = status_code(base+16) == 0 && matches(ver,"11.0.0")
+    dispose(move ver)
+    if !pinned { return 66 }
+    let h = base
+    for offset in [0u64,160u64,176u64,184u64,192u64] {
+        let e = Api.event(0,0,0,0)
+        if e == 0 { return 67 }
+        write(h+offset,e)
+    }
+    put(h+323,32)
+    if Api.random(0,h+324,32,2) != 0 { return 68 }
+    let db = ptr_result(Api.memory(),h)
+    if status_code(h+16) != 0 || db == 0 { return 69 }
+    let core = Api.core(db,h+16)
+    if status_code(h+16) != 0 || core == 0 { return 70 }
+    let result = check_rotation(core,h)
+    Api.free_core(core,h+16)
+    if result != 0 { return result }
+    if status_code(h+16) != 0 || read(h+136) != 1 { return 71 }
+    for offset in [0u64,160u64,176u64,184u64,192u64] {
+        if Api.close(read(h+offset)) == 0 { return 73 }
+    }
+    0
+}

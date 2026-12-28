@@ -1,0 +1,84 @@
+namespace wirecheck
+
+// Local screen control only. No account or grant exists in this test.
+// Fixed-width public data: session, sponsor thumbprint, candidate thumbprint.
+// Each side supplies its own key directly. Never accept display text over IPC.
+fn screen_value(h: u64,sponsor: bool) -> str needs { Api,std.Unsafe } {
+    let prefix: [u8] = "Torus-W0|synthetic|pair-only|A1|B2|0001|"
+    let frame = [0u8;192]
+    let p = prefix.len
+    for i in 0..p { frame[i] = prefix[i] }
+    for i in 0..36 { frame[p+i] = byte(h+320+i) }
+    let first = if sponsor { h+496 } else { h+544 }
+    let second = if sponsor { h+544 } else { h+496 }
+    for i in 0..43 {
+        frame[p+36+i] = byte(first+i)
+        frame[p+79+i] = byte(second+i)
+    }
+    let sha = 0u64
+    let alg = std.sys.utf8_to_utf16_nul("SHA256")
+    if Api.sha_open(mut sha,alg.view_of(),0,0) != 0 { return "" }
+    defer { let _ = Api.sha_close(sha,0) }
+    let hash = [0u8;32]
+    if Api.sha_hash(sha,0,0,frame[0..p+122],(p+122).to_u32(),mut hash[0..32],32) != 0 { return "" }
+    let alphabet: [u8] = "0123456789ABCDEF"
+    let text = std.bytes.Bytes.new()
+    for i in 0..32 {
+        if i > 0 && i%4 == 0 { text.push_byte(if i%8 == 0 { 10 } else { 32 }) }
+        text.push_byte(alphabet[(hash[i] >> 4).to_u64()])
+        text.push_byte(alphabet[(hash[i] & 15).to_u64()])
+    }
+    text.to_str() ?? ""
+}
+
+// Fixture-only observation on inherited pipes. Never use a received value
+// for rendering or authorization. Require the expected relation in every row.
+fn check_rows(value: str,different: bool) -> bool needs { Api,std.Unsafe } {
+    let data: [u8] = value
+    if data.len != 71 { return false }
+    let raw = Api.alloc(64,144)
+    if raw == 0 { return false }
+    defer { let _ = Api.release(raw) }
+    for i in 0..71 { put(raw+i,data[i]) }
+    if !pipe_exact(true,raw,71) || !pipe_exact(false,raw+72,71) { return false }
+    for row in 0..4 {
+        if eq_bytes(raw+18*row,raw+72+18*row,17) == different { return false }
+    }
+    true
+}
+
+fn check_fixture(h: u64,sponsor: bool) -> u8 needs { Api,std.Unsafe } {
+    let correct = screen_value(h,sponsor)
+    if !check_rows(correct,false) { return 79 }
+    if sponsor { put(h+544,byte(h+544)^1) }
+    let mismatch = screen_value(h,sponsor)
+    if sponsor { put(h+544,byte(h+544)^1) }
+    if !check_rows(mismatch,true) { return 80 }
+    if screen_value(h,sponsor) != correct { return 81 }
+    0
+}
+
+fn compare_screens(h: u64,sponsor: bool,mode: u64) -> u8 needs { Api,std.Unsafe } {
+    let start = Api.tick()
+    // The negative control changes one received pin before comparison.
+    if mode == 4 && sponsor { put(h+544,byte(h+544)^1) }
+    let value = screen_value(h,sponsor)
+    if value.len() != 71 || !check_rows(value,mode == 4) { return 74 }
+    let role = if sponsor { "A - sponsor" } else { "B - candidate" }
+    let step = if mode == 6 { "pair only" } else if mode == 4 { "1 of 2" } else { "2 of 2" }
+    let title = std.sys.utf8_to_utf16_nul("Torus Wave 0 - $role - $step")
+    let text = std.sys.utf8_to_utf16_nul("$role\n\n$value\n\nMove this box to see both A and B.\nCompare only the four rows above.\n\nAre the four rows exactly the same?\nAny difference means No.")
+    let bytes: [u8] = value
+    let offset = role.len()+2
+    if text.len() <= offset+71 { return 82 }
+    for i in 0..71 { if text[offset+i].to_u64() != bytes[i].to_u64() { return 83 } }
+    let answer = Api.compare_dialog(0,text.view_of(),title.view_of(),0x10124)
+    if answer != 6 && answer != 7 { return 75 }
+    if Api.tick()-start > 180000 { return 76 }
+    put(h+600,answer.to_u8())
+    if !pipe_exact(true,h+600,1) || !pipe_exact(false,h+601,1) { return 77 }
+    if Api.tick()-start > 180000 { return 76 }
+    let expected = if mode == 4 { 7u8 } else { 6u8 }
+    if byte(h+600) != expected || byte(h+601) != expected { return 78 }
+    0
+}

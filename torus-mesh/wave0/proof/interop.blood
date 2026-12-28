@@ -1,0 +1,256 @@
+namespace vault
+
+// CT-33 only. One cleartext loopback HTTP/2 stream per synthetic request.
+// No DNS, redirection, credentials, retries, listener or application logging.
+extern service Rpc {
+    fn pipe_mode(h: u64,mut mode: u32,count: u64,ms: u64) -> i32 = "SetNamedPipeHandleState"
+    fn startup(ver: u16,@ptr mut data: [u64]) -> i32 = "WSAStartup"
+    fn cleanup() -> i32 = "WSACleanup"
+    fn open(family: i32,kind: i32,protocol: i32) -> u64 = "socket"
+    fn close(s: u64) -> i32 = "closesocket"
+    fn connect(s: u64,@ptr address: [u8],n: i32) -> i32 = "connect"
+    fn mode(s: u64,cmd: u32,mut value: u32) -> i32 = "ioctlsocket"
+    fn error() -> i32 = "WSAGetLastError"
+    fn poll(@ptr mut item: [u64],count: u32,ms: i32) -> i32 = "WSAPoll"
+    fn send(s: u64,@ptr data: [u8],n: i32,flags: i32) -> i32 = "send"
+    fn recv(s: u64,@ptr mut data: [u8],n: i32,flags: i32) -> i32 = "recv"
+    fn now() -> u64 = "GetTickCount64"
+    fn decoder(mut h: u64) -> i32 = "nghttp2_hd_inflate_new"
+    fn decode(h: u64,@ptr mut field: [u64],mut flags: i32,@ptr data: [u8],n: u64,last: i32) -> i64 = "nghttp2_hd_inflate_hd2"
+    fn finish(h: u64) -> i32 = "nghttp2_hd_inflate_end_headers"
+    fn destroy(h: u64) = "nghttp2_hd_inflate_del"
+}
+
+fn rpc_ready(s: u64,event: u64,deadline: u64) -> bool needs { Rpc } {
+    let now = Rpc.now()
+    if now >= deadline { return false }
+    // WSAPOLLFD on Win64 contains SOCKET, events and revents.
+    let item: [u64;2] = [s,event]
+    Rpc.poll(mut item[0..2],1,(deadline-now).to_i32()) == 1 && ((item[1] >> 16) & event) != 0
+}
+
+fn rpc_send(s: u64,data: [u8],deadline: u64) -> bool needs { Rpc } {
+    let at = 0u64
+    while at < data.len {
+        if !rpc_ready(s,16,deadline) { return false }
+        let n = Rpc.send(s,data[at..data.len],(data.len-at).to_i32(),0)
+        if n <= 0 { return false }
+        at = at+n.to_u64()
+    }
+    true
+}
+
+fn rpc_read(s: u64,mut data: [u8],deadline: u64) -> bool needs { Rpc } {
+    let at = 0u64
+    let size = data.len
+    while at < size {
+        if !rpc_ready(s,256,deadline) { return false }
+        let n = Rpc.recv(s,mut data[at..size],(size-at).to_i32(),0)
+        if n <= 0 { return false }
+        at = at+n.to_u64()
+    }
+    true
+}
+
+fn rpc_field(p: u64,n: u64,expected: [u8]) -> bool needs { std.Unsafe } {
+    if p == 0 || n != expected.len { return false }
+    for i in 0..n {
+        if std.ffi.Ptr.from_raw<u8>(p+i).read() != expected[i] { return false }
+    }
+    true
+}
+
+// Header names and values are borrowed from nghttp2 until the next call.
+fn rpc_headers(h: u64,block: [u8],trailers: bool) -> bool needs { Rpc,std.Unsafe } {
+    let status = false
+    let grpc = false
+    let media = false
+    let at = 0u64
+    for i in 0..64 {
+        let nv = [0u64;5]
+        let flags = 0i32
+        let n = Rpc.decode(h,mut nv[0..5],mut flags,block[at..block.len],block.len-at,1)
+        if n < 0 || n.to_u64() > block.len-at { return false }
+        at = at+n.to_u64()
+        if (flags & 2) != 0 {
+            if rpc_field(nv[0],nv[2],":status") {
+                if trailers || status || !rpc_field(nv[1],nv[3],"200") { return false }
+                status = true
+            } else if rpc_field(nv[0],nv[2],"content-type") {
+                if trailers || media { return false }
+                media = rpc_field(nv[1],nv[3],"application/grpc") || rpc_field(nv[1],nv[3],"application/grpc+proto")
+                if !media { return false }
+            } else if rpc_field(nv[0],nv[2],"grpc-status") {
+                if !trailers || grpc || !rpc_field(nv[1],nv[3],"0") { return false }
+                grpc = true
+            }
+        }
+        if (flags & 1) != 0 {
+            if at != block.len || Rpc.finish(h) != 0 { return false }
+            return if trailers { grpc } else { status && media }
+        }
+        if n == 0 && (flags & 2) == 0 { return false }
+    }
+    false
+}
+
+fn unary(method: str,body: [u8],mut out: [u8]) -> u64 needs { Rpc,std.Unsafe } {
+    let fail = 999999u64
+    if body.len > 16379 || method.len() == 0 || method.len() > 96 { return fail }
+    let name: [u8] = method
+    for c in name {
+        if !((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 95) { return fail }
+    }
+    let wsa = [0u64;64]
+    if Rpc.startup(514,mut wsa[0..64]) != 0 { return fail }
+    defer { let _ = Rpc.cleanup() }
+    let h = 0u64
+    if Rpc.decoder(mut h) != 0 { return fail }
+    defer { Rpc.destroy(h) }
+    let s = Rpc.open(2,1,6)
+    if s == 0xffffffffffffffffu64 { return fail }
+    defer { let _ = Rpc.close(s) }
+    let nonblocking = 1u32
+    if Rpc.mode(s,0x8004667eu32,mut nonblocking) != 0 { return fail }
+    let addr: [u8;16] = [2,0,194,99,127,0,0,1,0,0,0,0,0,0,0,0]
+    let deadline = Rpc.now()+10000
+    if Rpc.connect(s,addr[0..16],16) != 0 && Rpc.error() != 10035 { return fail }
+
+    // HPACK static POST and http, literal path, authority, content-type and TE.
+    let path = "/mls_client.MLSClient/$method"
+    let fields = std.bytes.Bytes.new()
+    fields.push_byte(131)
+    fields.push_byte(134)
+    fields.push_byte(4)
+    fields.push_byte(path.len().to_u8())
+    fields.push_bytes(path)
+    fields.push_bytes("\x01\x0f127.0.0.1:49763")
+    fields.push_bytes("\x00\x0ccontent-type\x10application/grpc")
+    fields.push_bytes("\x00\x02te\x08trailers")
+    let request = std.bytes.Bytes.new()
+    request.push_bytes("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n")
+    request.push_bytes("\x00\x00\x00\x04\x00\x00\x00\x00\x00")
+    request.push_bytes("\x00\x00")
+    request.push_byte(fields.len().to_u8())
+    request.push_bytes("\x01\x04\x00\x00\x00\x01")
+    request.push_bytes(fields.view_of())
+    request.push_byte(0)
+    request.push_byte(((body.len+5)>>8).to_u8())
+    request.push_byte(((body.len+5)&255).to_u8())
+    request.push_bytes("\x00\x01\x00\x00\x00\x01\x00\x00\x00")
+    request.push_byte((body.len>>8).to_u8())
+    request.push_byte((body.len&255).to_u8())
+    request.push_bytes(body)
+    if !rpc_send(s,request.view_of(),deadline) { return fail }
+
+    // The default HTTP/2 frame and flow-control limits cover this fixture.
+    // Stage data privately until both HTTP status and gRPC trailers pass.
+    let data = [0u8;65535]
+    let used = 0u64
+    let frame = [0u8;16384]
+    let head = [0u8;9]
+    let started = false
+    let settings = false
+    for i in 0..64 {
+        if !rpc_read(s,mut head[0..9],deadline) { return fail }
+        let n = head[1].to_u64()*256+head[2].to_u64()
+        if head[0] != 0 || n > 16384 || head[5] != 0 || head[6] != 0 || head[7] != 0 { return fail }
+        let kind = head[3]
+        let flags = head[4]
+        let stream = head[8]
+        if !rpc_read(s,mut frame[0..n],deadline) { return fail }
+        if !settings && kind != 4 { return fail }
+        if kind == 4 && stream == 0 {
+            if flags == 0 && n % 6 == 0 {
+                settings = true
+                if !rpc_send(s,"\x00\x00\x00\x04\x01\x00\x00\x00\x00",deadline) { return fail }
+            } else if !settings || flags != 1 || n != 0 { return fail }
+        } else if kind == 8 && stream <= 1 && n == 4 {
+            // No extra request credit is required.
+        } else if kind == 6 && stream == 0 && n == 8 && flags == 0 {
+            if !rpc_send(s,"\x00\x00\x08\x06\x01\x00\x00\x00\x00",deadline) || !rpc_send(s,frame[0..8],deadline) { return fail }
+        } else if kind == 1 && stream == 1 && flags == 4 && !started {
+            if !rpc_headers(h,frame[0..n],false) { return fail }
+            started = true
+        } else if kind == 0 && stream == 1 && flags == 0 && started {
+            if n > 65535-used { return fail }
+            for k in 0..n { data[used+k] = frame[k] }
+            used = used+n
+        } else if kind == 1 && stream == 1 && flags == 5 && started {
+            if !rpc_headers(h,frame[0..n],true) || used < 5 { return fail }
+            if data[0] != 0 || data[1] != 0 || data[2] != 0 { return fail }
+            let size = data[3].to_u64()*256+data[4].to_u64()
+            if used != size+5 || size > out.len { return fail }
+            for k in 0..size { out[k] = data[k+5] }
+            return size
+        } else { return fail }
+    }
+    fail
+}
+
+// The only inherited child handles are request and response pipes.
+// The controller reads available bytes only and uses nonblocking writes.
+fn rpc_pipe(h: u64,child: u64,p: u64,size: u64,send: bool,deadline: u64) -> bool needs { Win,Auth,Rpc } {
+    let offset = 0u64
+    let peek = [0u8;4096]
+    while offset < size {
+        if Rpc.now() >= deadline { return false }
+        let left = size-offset
+        let count = if left > 4096 { 4096u32 } else { left.to_u32() }
+        let got = 0u32
+        if send {
+            if Auth.write_pipe(h,p+offset,count,mut got,0) == 0 { return false }
+        } else {
+            let ready = 0u32
+            if Win.peek(h,mut peek[0..4096],count,mut ready,0,0) == 0 { return false }
+            if ready != 0 && Auth.read_pipe(h,p+offset,ready,mut got,0) == 0 { return false }
+        }
+        if got > count { return false }
+        if got == 0 {
+            if Win.wait(child,5) != 258 { return false }
+        }
+        offset = offset+got.to_u64()
+    }
+    true
+}
+
+fn rpc_bridge(input: u64,output: u64,child: u64) -> u8 needs { Rpc,Win,Auth,std.Unsafe } {
+    if isolated() { return 150 }
+    let mode = 1u32
+    if Rpc.pipe_mode(output,mut mode,0,0) == 0 { return 151 }
+    let block = Win.alloc(64,65536)
+    if block == 0 { return 152 }
+    defer { let _ = Win.release(block) }
+    let methods = ["SupportedCiphersuites","CreateKeyPackage","NewMemberAddProposal","JoinGroup","RemoveProposal","UpdateProposal","AddProposal","CreateGroup","Commit","HandlePendingCommit","GroupInfo"]
+    let body = [0u8;16379]
+    let response = [0u8;65530]
+    let deadline = Rpc.now()+60000
+    for step in 0..128 {
+        if !rpc_pipe(input,child,block,1,false,deadline) { return 153 }
+        let op = b8(block).to_u64()
+        if op == 0 {
+            std.ffi.MutPtr.from_raw<u8>(block).write(step.to_u8())
+            if !rpc_pipe(output,child,block,1,true,deadline) { return 160 }
+            return 0
+        }
+        if !rpc_pipe(input,child,block,4,false,deadline) { return 154 }
+        let n = 0u64
+        for i in 0..4 { n = n*256+b8(block+i).to_u64() }
+        let result = 999999u64
+        if op <= 11 && n <= 16379 {
+            if !rpc_pipe(input,child,block,n,false,deadline) { return 155 }
+            for i in 0..n { body[i] = b8(block+i) }
+            result = unary(methods[op-1],body[0..n],mut response[0..65530])
+        }
+        for i in 0..4 {
+            std.ffi.MutPtr.from_raw<u8>(block+i).write(((result >> (24-8*i)) & 255).to_u8())
+        }
+        if !rpc_pipe(output,child,block,4,true,deadline) { return 156 }
+        if op > 11 || n > 16379 { return 157 }
+        if result != 999999 && result != 0 {
+            copy_in(block,response[0..result])
+            if !rpc_pipe(output,child,block,result,true,deadline) { return 158 }
+        }
+    }
+    159
+}

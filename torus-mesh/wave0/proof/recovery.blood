@@ -1,0 +1,50 @@
+namespace vault
+
+// CT-19. Use the same pinned OpenSSL build as SQLCipher for the full legacy input.
+extern service Derive {
+    fn fetch(ctx: u64, @ptr name: [u8], properties: u64) -> u64 = "EVP_KDF_fetch"
+    fn free(alg: u64) = "EVP_KDF_free"
+    fn context(alg: u64) -> u64 = "EVP_KDF_CTX_new"
+    fn release(ctx: u64) = "EVP_KDF_CTX_free"
+    fn builder() -> u64 = "OSSL_PARAM_BLD_new"
+    fn discard(b: u64) = "OSSL_PARAM_BLD_free"
+    fn text(b: u64, @ptr name: [u8], @ptr value: [u8], size: u64) -> i32 = "OSSL_PARAM_BLD_push_utf8_string"
+    fn data(b: u64, @ptr name: [u8], @ptr value: [u8], size: u64) -> i32 = "OSSL_PARAM_BLD_push_octet_string"
+    fn params(b: u64) -> u64 = "OSSL_PARAM_BLD_to_param"
+    fn clear(params: u64) = "OSSL_PARAM_free"
+    fn derive(ctx: u64, @ptr mut out: [u8], n: u64, params: u64) -> i32 = "EVP_KDF_derive"
+}
+
+fn hkdf(input: [u8], salt: [u8], info: [u8], mut out: [u8]) -> u8 needs { Derive } {
+    let alg = Derive.fetch(0,"HKDF\x00",0)
+    if alg == 0 { return 182 }
+    defer { Derive.free(alg) }
+    let ctx = Derive.context(alg)
+    if ctx == 0 { return 183 }
+    defer { Derive.release(ctx) }
+    let b = Derive.builder()
+    if b == 0 { return 184 }
+    defer { Derive.discard(b) }
+    if Derive.text(b,"digest\x00","SHA256\x00",0) != 1 { return 185 }
+    if Derive.data(b,"key\x00",input,input.len) != 1 { return 186 }
+    if Derive.data(b,"salt\x00",salt,salt.len) != 1 { return 186 }
+    if Derive.data(b,"info\x00",info,info.len) != 1 { return 186 }
+    let params = Derive.params(b)
+    if params == 0 { return 187 }
+    defer { Derive.clear(params) }
+    if Derive.derive(ctx,mut out,out.len,params) != 1 { return 188 }
+    0
+}
+
+fn check_hkdf() -> u8 needs { Derive } {
+    // RFC 5869 Appendix A.1
+    let ikm = [11u8;22]
+    let salt: [u8;13] = [0,1,2,3,4,5,6,7,8,9,10,11,12]
+    let info: [u8;10] = [240,241,242,243,244,245,246,247,248,249]
+    let expected: [u8;42] = [60,178,95,37,250,172,213,122,144,67,79,100,208,54,47,42,45,45,10,144,207,26,90,76,93,176,45,86,236,196,197,191,52,0,114,8,213,184,135,24,88,101]
+    let out = [0u8;42]
+    let err = hkdf(ikm[0..22],salt[0..13],info[0..10],mut out[0..42])
+    if err != 0 { return err }
+    for i in 0..42 { if out[i] != expected[i] { return 189 } }
+    0
+}

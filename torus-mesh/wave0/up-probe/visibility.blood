@@ -1,0 +1,125 @@
+namespace wirecheck
+
+// CT-30/31. No transport beyond this process. Reuse the callback buffer
+// capture for one history record followed by one commit. No output payloads.
+fn visibility() -> u8 needs { Api,Reply,std.Unsafe } {
+    let base = Api.alloc(64,640)
+    if base == 0 { return 65 }
+    defer { let _ = Api.release(base) }
+    write(base+256,Api.drop_command_ptr().raw())
+    write(base+264,Api.clone_slot_ptr().raw())
+    write(base+272,Api.begin_ptr().raw())
+    Api.install(base+256)
+    let table = Api.alloc(64,32)
+    if table == 0 { return 65 }
+    defer { let _ = Api.release(table) }
+    write(table,Api.release_ptr().raw())
+    write(table+8,Api.clone_slot_ptr().raw())
+    write(table+16,Api.bundle_ptr().raw())
+    write(table+24,Api.bundle_ptr().raw())
+    Api.transport(table)
+    let ver = Api.version(base+16)
+    let pinned = status_code(base+16) == 0 && matches(ver,"11.0.0")
+    dispose(move ver)
+    if !pinned { return 66 }
+    let h = base
+    for offset in [0u64,160u64,176u64,184u64,192u64] {
+        let e = Api.event(0,0,0,0)
+        if e == 0 { return 67 }
+        write(h+offset,e)
+    }
+    put(h+323,32)
+    if Api.random(0,h+324,32,2) != 0 { return 68 }
+    let db = ptr_result(Api.memory(),h)
+    if status_code(h+16) != 0 || db == 0 { return 69 }
+    let core = Api.core(db,h+16)
+    if status_code(h+16) != 0 || core == 0 { return 70 }
+    let result = check_history(core,h)
+    Api.free_core(core,h+16)
+    if result != 0 { return result }
+    if status_code(h+16) != 0 || read(h+136) != 1 { return 71 }
+    for offset in [0u64,160u64,176u64,184u64,192u64] {
+        if Api.close(read(h+offset)) == 0 { return 73 }
+    }
+    0
+}
+
+fn history_state(core: u64,h: u64) -> u8 needs { Api,std.Unsafe } {
+    let f = Api.history(Api.clone_core(core,h+16),room(h))
+    defer { Api.free_bool(f) }
+    for i in 0..128 {
+        Api.poll_bool(f,Api.wake_ptr().raw(),h)
+        if Api.wait(read(h),3000) != 0 { return 2 }
+        if byte(h+8) == 1 {
+            let flag = Api.end_bool(f,h+16)
+            if status_code(h+16) != 0 { return 2 }
+            if flag == 0 { return 0 }
+            if flag == 1 { return 1 }
+            return 2
+        }
+    }
+    2
+}
+
+fn stage_history(ctx: u64,h: u64) -> u8 needs { Api,Reply,std.Unsafe } {
+    let t = h+48
+    let s = h+16
+    let f = Api.enable_history(Api.ctx(ctx,s),room(h))
+    defer { Api.free_void(f) }
+    let step = 0u64
+    for i in 0..128 {
+        Api.poll_void(f,Api.wake_ptr().raw(),h)
+        if read(t) == 1 {
+            let b = Buffer { cap:read(t+8),len:read(t+16),data:read(t+24) }
+            defer { dispose(move b) }
+            write(t,3)
+            if step == 0 {
+                if b.len < 13 || b.len > 65543 || be(b.data+8,4) != b.len-12 { return 211 }
+                let id = Api.client_bytes(be(b.data,8),s)
+                dispose(move id)
+                if status_code(s) != 0 { return 212 }
+                // Return the serialized opaque data to the provider only.
+                let payload = copy_buf(b.data+8,b.len-8,s)
+                for j in 0..b.len { put(b.data+j,0) }
+                write(h+400,payload.cap)
+                write(h+408,payload.len)
+                write(h+416,payload.data)
+                Reply.reply(read(t+32),read(t+40),h+400)
+            } else if step == 1 {
+                if b.len < 10 || byte(b.data) != 1 { return 213 }
+                Api.drop_welcome(be(b.data+1,8),s)
+                if status_code(s) != 0 { return 214 }
+                Reply.reply(read(t+32),read(t+40),t+48)
+            } else { return 215 }
+            step += 1
+        }
+        if Api.wait(read(h),3000) != 0 { return 216 }
+        if byte(h+8) == 1 {
+            Api.end_void(f,s)
+            if status_code(s) != 0 || step != 2 { return 217 }
+            return 0
+        }
+    }
+    218
+}
+
+fn check_history(core: u64,h: u64) -> u8 needs { Api,Reply,std.Unsafe } {
+    let s = h+16
+    let init = start_tx(core,h)
+    let r = setup(init,h,1)
+    if r == 0 || done(Api.create_group(Api.ctx(init,s),room(h),r,lower("\x00")),h) != 0 { return 219 }
+    if close_tx(h,false) != 0 || history_state(core,h) != 0 { return 220 }
+    let change = start_tx(core,h)
+    let result = stage_history(change,h)
+    if result != 0 { return result }
+    if !at_epoch(change,h,1) { return 221 }
+    let ids = data_result(Api.members(Api.ctx(change,s),room(h)),h)
+    defer { dispose(move ids) }
+    if status_code(s) != 0 || ids.len != 12 || be(ids.data,4) != 1 || !correct_id(be(ids.data+4,8),1,s) { return 222 }
+    let staged = history_state(core,h)
+    // Finish solely inside an ephemeral database to compare the two views.
+    if close_tx(h,false) != 0 || history_state(core,h) != 1 { return 223 }
+    if staged == 0 { return 224 }
+    if staged != 1 { return 225 }
+    0
+}

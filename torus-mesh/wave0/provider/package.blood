@@ -1,0 +1,9 @@
+Package {
+    name: "provider"
+    version: "0.1.0"
+    entry: "provider.main"
+    ffi: Ffi {
+        symbols: ["LocalAlloc","LocalFree","CloseHandle","GetCurrentProcess","OpenProcessToken","GetTokenInformation","ffi_nostr_sdk_ffi_rustbuffer_alloc","ffi_nostr_sdk_ffi_rustbuffer_free","uniffi_nostr_sdk_ffi_fn_constructor_keys_generate","uniffi_nostr_sdk_ffi_fn_clone_keys","uniffi_nostr_sdk_ffi_fn_free_keys","uniffi_nostr_sdk_ffi_fn_method_keys_secret_key","uniffi_nostr_sdk_ffi_fn_method_keys_public_key","uniffi_nostr_sdk_ffi_fn_func_nip44_encrypt","uniffi_nostr_sdk_ffi_fn_func_nip44_decrypt"]
+        windows: Link { lib_dirs: ["vendor"], libs: ["nostr_sdk_ffi","kernel32","advapi32"] }
+    }
+}

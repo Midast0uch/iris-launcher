@@ -1,0 +1,463 @@
+namespace wirecheck
+
+// Pinned UniFFI 0.29.5 x64 by-value RustBuffer. Rust owns buffers after lowering.
+@repr(C)
+struct Buffer { cap: u64, len: u64, data: u64 }
+
+extern service Reply {
+    @indirect fn reply(fp: u64, ticket: u64, result: u64)
+}
+
+extern service Api {
+    fn exists(c: u64,i: u64) -> u64 = "uniffi_core_crypto_ffi_fn_method_corecryptoffi_conversation_exists"
+    fn credentials(c: u64) -> u64 = "uniffi_core_crypto_ffi_fn_method_corecryptoffi_get_credentials"
+    fn public_key(c: u64,r: u64) -> u64 = "uniffi_core_crypto_ffi_fn_method_corecryptoffi_public_key"
+    fn packages(c: u64) -> u64 = "uniffi_core_crypto_ffi_fn_method_corecryptocontext_get_key_packages"
+    fn clear_packages(c: u64,r: u64,s: u64) = "uniffi_core_crypto_ffi_fn_method_corecryptocontext_remove_key_packages_for"
+    fn wipe(c: u64,i: u64) -> u64 = "uniffi_core_crypto_ffi_fn_method_corecryptocontext_wipe_conversation"
+    fn std_handle(n: i32) -> u64 = "GetStdHandle"
+    fn pipe_read(h: u64,p: u64,n: u32,mut got: u32,overlap: u64) -> i32 = "ReadFile"
+    fn pipe_write(h: u64,p: u64,n: u32,mut sent: u32,overlap: u64) -> i32 = "WriteFile"
+    fn compare_dialog(w: u64,@ptr text: [u16],@ptr title: [u16],flags: u32) -> i32 = "MessageBoxW"
+    fn sha_open(mut h: u64,@ptr algo: [u16],provider: u64,flags: u32) -> i32 = "BCryptOpenAlgorithmProvider"
+    fn sha_close(h: u64,flags: u32) -> i32 = "BCryptCloseAlgorithmProvider"
+    fn sha_hash(h: u64,secret: u64,n: u32,@ptr data: [u8],len: u32,@ptr mut out: [u8],size: u32) -> i32 = "BCryptHash"
+    fn tick() -> u64 = "GetTickCount64"
+    fn memory() -> u64 = "uniffi_core_crypto_ffi_fn_func_in_memory_database"
+    fn transport(t: u64) = "uniffi_core_crypto_ffi_fn_init_callback_vtable_mlstransport"
+    fn ctx(c: u64,s: u64) -> u64 = "uniffi_core_crypto_ffi_fn_clone_corecryptocontext"
+    fn drop_ctx(c: u64,s: u64) = "uniffi_core_crypto_ffi_fn_free_corecryptocontext"
+    fn id(move b: Buffer,s: u64) -> u64 = "uniffi_core_crypto_ffi_fn_constructor_conversationid_new"
+    fn id_bytes(i: u64,s: u64) -> Buffer = "uniffi_core_crypto_ffi_fn_method_conversationid_copy_bytes"
+    fn client_bytes(i: u64,s: u64) -> Buffer = "uniffi_core_crypto_ffi_fn_method_clientid_copy_bytes"
+    fn init_mls(c: u64,i: u64,t: u64) -> u64 = "uniffi_core_crypto_ffi_fn_method_corecryptocontext_mls_init"
+    fn enroll(c: u64,k: u64) -> u64 = "uniffi_core_crypto_ffi_fn_method_corecryptocontext_add_credential"
+    fn ref_copy(r: u64,s: u64) -> u64 = "uniffi_core_crypto_ffi_fn_clone_credentialref"
+    fn ref_free(r: u64,s: u64) = "uniffi_core_crypto_ffi_fn_free_credentialref"
+    fn rotate(c: u64,i: u64,r: u64) -> u64 = "uniffi_core_crypto_ffi_fn_method_corecryptocontext_set_conversation_credential"
+    fn create_group(c: u64,i: u64,r: u64,move b: Buffer) -> u64 = "uniffi_core_crypto_ffi_fn_method_corecryptocontext_create_conversation"
+    fn make_package(c: u64,r: u64,move b: Buffer) -> u64 = "uniffi_core_crypto_ffi_fn_method_corecryptocontext_generate_key_package"
+    fn invite(c: u64,i: u64,move b: Buffer) -> u64 = "uniffi_core_crypto_ffi_fn_method_corecryptocontext_add_clients_to_conversation"
+    fn drop_welcome(w: u64,s: u64) = "uniffi_core_crypto_ffi_fn_free_welcome"
+    fn welcome(w: u64,s: u64) -> Buffer = "uniffi_core_crypto_ffi_fn_method_welcome_serialize"
+    fn welcome_from(move b: Buffer,s: u64) -> u64 = "uniffi_core_crypto_ffi_fn_constructor_welcome_new"
+    fn join_group(c: u64,w: u64) -> u64 = "uniffi_core_crypto_ffi_fn_method_corecryptocontext_process_welcome_message"
+    fn members(c: u64,i: u64) -> u64 = "uniffi_core_crypto_ffi_fn_method_corecryptocontext_get_client_ids"
+    fn identity(c: u64,i: u64,move b: Buffer) -> u64 = "uniffi_core_crypto_ffi_fn_method_corecryptocontext_get_device_identities"
+    fn seal(c: u64,i: u64,move b: Buffer) -> u64 = "uniffi_core_crypto_ffi_fn_method_corecryptocontext_encrypt_message"
+    fn unseal(c: u64,i: u64,move b: Buffer) -> u64 = "uniffi_core_crypto_ffi_fn_method_corecryptocontext_decrypt_message"
+    fn history(core: u64,i: u64) -> u64 = "uniffi_core_crypto_ffi_fn_method_corecryptoffi_is_history_sharing_enabled"
+    fn poll_bool(f: u64,cb: u64,h: u64) = "ffi_core_crypto_ffi_rust_future_poll_i8"
+    fn end_bool(f: u64,s: u64) -> i8 = "ffi_core_crypto_ffi_rust_future_complete_i8"
+    fn free_bool(f: u64) = "ffi_core_crypto_ffi_rust_future_free_i8"
+    @c_symbol("local_bundle")
+    fn bundle_ptr() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64)>
+    @c_symbol("local_history")
+    fn history_ptr() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64)>
+    @c_symbol("local_release")
+    fn release_ptr() -> std.ffi.CFn<fn(u64)>
+    fn alloc(flags: u32, n: u64) -> u64 = "LocalAlloc"
+    fn release(p: u64) -> u64 = "LocalFree"
+    fn event(attr: u64, manual: i32, initial: i32, name: u64) -> u64 = "CreateEventW"
+    fn signal(h: u64) -> i32 = "SetEvent"
+    fn wait(h: u64, ms: u32) -> u32 = "WaitForSingleObject"
+    fn close(h: u64) -> i32 = "CloseHandle"
+    fn process() -> u64 = "GetCurrentProcess"
+    fn token(p: u64, access: u32, mut h: u64) -> i32 = "OpenProcessToken"
+    fn info(h: u64, k: u32, mut v: u32, n: u32, mut used: u32) -> i32 = "GetTokenInformation"
+    fn buf(n: u64, status: u64) -> Buffer = "ffi_core_crypto_ffi_rustbuffer_alloc"
+    fn drop_buf(move b: Buffer, status: u64) = "ffi_core_crypto_ffi_rustbuffer_free"
+    fn install(table: u64) = "uniffi_core_crypto_ffi_fn_init_callback_vtable_corecryptocommand"
+    fn transaction(core: u64,handle: u64) -> u64 = "uniffi_core_crypto_ffi_fn_method_corecryptoffi_transaction_ffi"
+    fn fresh_token(s: u64) -> u64 = "uniffi_core_crypto_ffi_fn_constructor_corecryptocancellationtoken_new"
+    fn clone_token(t: u64,s: u64) -> u64 = "uniffi_core_crypto_ffi_fn_clone_corecryptocancellationtoken"
+    fn abort_token(t: u64,s: u64) = "uniffi_core_crypto_ffi_fn_method_corecryptocancellationtoken_cancel"
+    fn pending(core: u64,handle: u64,t: u64) -> u64 = "uniffi_core_crypto_ffi_fn_method_corecryptoffi_transaction_ffi_cancellable"
+    fn clone_core(core: u64,s: u64) -> u64 = "uniffi_core_crypto_ffi_fn_clone_corecryptoffi"
+    fn store(ctx: u64, move data: Buffer,s: u64) = "uniffi_core_crypto_ffi_fn_method_corecryptocontext_set_data"
+    fn load_data(ctx: u64) -> u64 = "uniffi_core_crypto_ffi_fn_method_corecryptocontext_get_data"
+    fn poll_void(f: u64, cb: u64, data: u64) = "ffi_core_crypto_ffi_rust_future_poll_void"
+    fn poll_buf(f: u64, cb: u64, data: u64) = "ffi_core_crypto_ffi_rust_future_poll_rust_buffer"
+    fn end_void(f: u64, status: u64) = "ffi_core_crypto_ffi_rust_future_complete_void"
+    fn end_buf(f: u64, status: u64) -> Buffer = "ffi_core_crypto_ffi_rust_future_complete_rust_buffer"
+    fn cancel_void(f: u64) = "ffi_core_crypto_ffi_rust_future_cancel_void"
+    fn free_void(f: u64) = "ffi_core_crypto_ffi_rust_future_free_void"
+    fn free_buf(f: u64) = "ffi_core_crypto_ffi_rust_future_free_rust_buffer"
+    @c_symbol("wire_begin")
+    fn begin_ptr() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64)>
+    @c_symbol("wire_drop_command")
+    fn drop_command_ptr() -> std.ffi.CFn<fn(u64)>
+    @c_symbol("wire_drop_task")
+    fn drop_task_ptr() -> std.ffi.CFn<fn(u64)>
+    fn random(alg: u64,p: u64,n: u32,flags: u32) -> i32 = "BCryptGenRandom"
+    fn uuid(move text: Buffer,s: u64) -> u64 = "uniffi_core_crypto_ffi_fn_constructor_uuid_new"
+    fn device(id: u64,s: u64) -> u64 = "uniffi_core_crypto_ffi_fn_constructor_deviceid_new"
+    fn client(user: u64,device: u64,move domain: Buffer,s: u64) -> u64 = "uniffi_core_crypto_ffi_fn_constructor_clientid_new"
+    fn basic(move suite: Buffer,client: u64,s: u64) -> u64 = "uniffi_core_crypto_ffi_fn_constructor_credential_basic"
+    fn pem(key: u64,s: u64) -> Buffer = "uniffi_core_crypto_ffi_fn_method_credential_export_pem"
+    fn incoming(move data: Buffer,s: u64) -> u64 = "uniffi_core_crypto_ffi_fn_constructor_keypackage_new"
+    fn copy_package(k: u64,s: u64) -> u64 = "uniffi_core_crypto_ffi_fn_clone_keypackage"
+    fn serialized(k: u64,s: u64) -> Buffer = "uniffi_core_crypto_ffi_fn_method_keypackage_serialize"
+    fn reference(k: u64,s: u64) -> u64 = "uniffi_core_crypto_ffi_fn_method_keypackage_ref"
+    fn free_ref(k: u64,s: u64) = "uniffi_core_crypto_ffi_fn_free_keypackageref"
+    fn version(s: u64) -> Buffer = "uniffi_core_crypto_ffi_fn_func_version"
+    fn key(move raw: Buffer,s: u64) -> u64 = "uniffi_core_crypto_ffi_fn_constructor_databasekey_new"
+    fn open(move path: Buffer,key: u64) -> u64 = "uniffi_core_crypto_ffi_fn_func_open_database"
+    fn close_db(db: u64,s: u64) = "uniffi_core_crypto_ffi_fn_free_database"
+    fn core(db: u64,s: u64) -> u64 = "uniffi_core_crypto_ffi_fn_func_core_crypto_new"
+    fn free_core(core: u64,s: u64) = "uniffi_core_crypto_ffi_fn_free_corecryptoffi"
+    fn poll_ptr(f: u64, cb: u64, data: u64) = "ffi_core_crypto_ffi_rust_future_poll_pointer"
+    fn end_ptr(f: u64,s: u64) -> u64 = "ffi_core_crypto_ffi_rust_future_complete_pointer"
+    fn cancel_ptr(f: u64) = "ffi_core_crypto_ffi_rust_future_cancel_pointer"
+    fn free_ptr(f: u64) = "ffi_core_crypto_ffi_rust_future_free_pointer"
+    @c_symbol("torus_wake")
+    fn wake_ptr() -> std.ffi.CFn<fn(u64,i8)>
+}
+
+fn read(p: u64) -> u64 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u64>(p).read() }
+fn write(p: u64,v: u64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(p).write(v) }
+fn byte(p: u64) -> u8 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u8>(p).read() }
+fn put(p: u64,v: u8) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u8>(p).write(v) }
+
+fn lower(data: str) -> Buffer needs { Api, std.Unsafe } {
+    let status = Api.alloc(64,32)
+    assert status != 0
+    defer { let _ = Api.release(status) }
+    let b = Api.buf(data.len(),status)
+    assert byte(status) == 0 && b.len == data.len() && b.data != 0
+    let bytes: [u8] = data
+    for i in 0..bytes.len { put(b.data+i,bytes[i]) }
+    b
+}
+
+fn dispose(move b: Buffer) needs { Api } {
+    let status = Api.alloc(64,32)
+    if status != 0 { Api.drop_buf(move b,status); let _ = Api.release(status) }
+}
+
+@c_fn("torus_wake")
+pub fn wake(slot: u64, state: i8) {
+    provide { Api, std.Unsafe } {
+        put(slot+8,if state == 0 { 1 } else { 2 })
+        let _ = Api.signal(read(slot))
+    }
+}
+
+fn status_code(s: u64) -> u8 needs { Api, std.Unsafe } {
+    let code = byte(s)
+    if code == 0 { return 0 }
+    let b = Buffer { cap:read(s+8),len:read(s+16),data:read(s+24) }
+    let tag = if code == 1 && b.len >= 4 && b.data != 0 { byte(b.data+3) } else { 250 }
+    if b.data != 0 { dispose(move b) }
+    for j in 0..4 { write(s+8*j,0) }
+    if tag == 0 { return 251 }
+    tag
+}
+
+fn matches(b: Buffer,value: str) -> bool needs { std.Unsafe } {
+    let bytes: [u8] = value
+    if b.len != bytes.len || b.data == 0 { return false }
+    for i in 0..b.len { if byte(b.data+i) != bytes[i] { return false } }
+    true
+}
+
+// Only the database fixture uses this process-local random key.
+fn open_db(path: str, secret: u64, slot: u64, s: u64) -> u64 needs { Api, std.Unsafe } {
+    let raw = Api.buf(36,s)
+    assert status_code(s) == 0 && raw.len == 36 && raw.data != 0
+    // UniFFI sequences carry a big-endian i32 length, including Vec<u8>.
+    for i in 0..3 { put(raw.data+i,0) }
+    put(raw.data+3,32)
+    for i in 0..32 { put(raw.data+4+i,byte(secret+i)) }
+    let k = Api.key(move raw,s)
+    assert status_code(s) == 0 && k != 0
+    let f = Api.open(lower(path),k)
+    defer { Api.free_ptr(f) }
+    for i in 0..256 {
+        put(slot+8,0)
+        Api.poll_ptr(f,Api.wake_ptr().raw(),slot)
+        if Api.wait(read(slot),8000) != 0 { break }
+        if byte(slot+8) == 1 { return Api.end_ptr(f,s) }
+    }
+    Api.cancel_ptr(f)
+    put(s,2)
+    0
+}
+
+// A command slot owns its poll event and three lifecycle events. Slots
+// and the vtable live until process exit, including on a late cancellation.
+@c_fn("wire_begin")
+pub fn begin(handle: u64,ctx: u64,cb: u64,ticket: u64,out: u64) {
+    provide { Api,std.Unsafe } {
+        write(out,handle)
+        write(out+8,Api.drop_task_ptr().raw())
+        write(handle+40,ctx)
+        write(handle+48,cb)
+        write(handle+56,ticket)
+        let _ = Api.signal(read(handle+16))
+    }
+}
+
+@c_fn("wire_drop_command")
+pub fn drop_command(handle: u64) {
+    provide { Api,std.Unsafe } { let _ = Api.signal(read(handle+24)) }
+}
+
+@c_fn("wire_drop_task")
+pub fn drop_task(handle: u64) {
+    provide { Api,std.Unsafe } { let _ = Api.signal(read(handle+32)) }
+}
+
+fn enter(f: u64,h: u64) -> bool needs { Api,std.Unsafe } {
+    for i in 0..128 {
+        put(h+8,0)
+        Api.poll_void(f,Api.wake_ptr().raw(),h)
+        if Api.wait(read(h+16),0) == 0 { return true }
+        if Api.wait(read(h),3000) != 0 || byte(h+8) == 1 { return false }
+    }
+    false
+}
+
+fn finish(f: u64,h: u64,s: u64,deny: bool) -> u8 needs { Api, Reply,std.Unsafe } {
+    // ForeignFutureResult<()> is a by-value RustCallStatus. Windows x64
+    // passes this 32-byte aggregate using a caller-owned aligned address.
+    let status = h+64
+    if deny {
+        let err = lower("\x00\x00\x00\x05\x00\x00\x00\x00")
+        put(status,1)
+        write(status+8,err.cap)
+        write(status+16,err.len)
+        write(status+24,err.data)
+    }
+    Reply.reply(read(h+48),read(h+56),status)
+    drain(f,h,s)
+}
+
+fn drain(f: u64,h: u64,s: u64) -> u8 needs { Api,std.Unsafe } {
+    for i in 0..128 {
+        if Api.wait(read(h),3000) != 0 { return 201 }
+        if byte(h+8) == 1 {
+            Api.end_void(f,s)
+            return status_code(s)
+        }
+        Api.poll_void(f,Api.wake_ptr().raw(),h)
+    }
+    202
+}
+
+fn dropped(h: u64) -> bool needs { Api,std.Unsafe } {
+    Api.wait(read(h+24),1000) == 0 && Api.wait(read(h+32),1000) == 0
+}
+
+fn pair(a: u64,b: u64,base: u64,s: u64) -> u8 needs { Api, Reply,std.Unsafe } {
+    let second = base+96
+    let queued = base+192
+    let f = Api.transaction(Api.clone_core(a,s),base)
+    defer { Api.free_void(f) }
+    let g = Api.transaction(Api.clone_core(b,s),second)
+    defer { Api.free_void(g) }
+    if !enter(f,base) || !enter(g,second) { return 110 }
+    // A second command on A waits for A's lock. Cancel it before dispatch.
+    let q = Api.transaction(Api.clone_core(a,s),queued)
+    Api.poll_void(q,Api.wake_ptr().raw(),queued)
+    let blocked = Api.wait(read(queued+16),100) != 0
+    Api.cancel_void(q)
+    Api.free_void(q)
+    if !blocked || Api.wait(read(queued+24),1000) != 0 { return 111 }
+    Api.store(read(base+40),lower("\x00\x00\x00\x01A"),s)
+    if status_code(s) != 0 { return 112 }
+    Api.store(read(second+40),lower("\x00\x00\x00\x01B"),s)
+    if status_code(s) != 0 { return 113 }
+    if finish(g,second,s,true) != 5 { return 114 }
+    if finish(f,base,s,false) != 0 { return 115 }
+    if Api.wait(read(queued+16),0) == 0 { return 116 }
+    0
+}
+
+// Simulate shutdown with an outstanding write. Resolve the sender exactly
+// once after cancellation. The late success must never replace checkpoint A.
+fn interrupt(core: u64,h: u64,s: u64) -> u8 needs { Api,Reply,std.Unsafe } {
+    let t = Api.fresh_token(s)
+    if status_code(s) != 0 || t == 0 { return 125 }
+    let f = Api.pending(Api.clone_core(core,s),h,Api.clone_token(t,s))
+    let active = enter(f,h)
+    if active { Api.store(read(h+40),lower("\x00\x00\x00\x01Z"),s) }
+    let ready = status_code(s) == 0
+    Api.abort_token(t,s)
+    let cancelled = status_code(s) == 0 && active && drain(f,h,s) == 6
+    Api.free_void(f)
+    if !cancelled || !ready || !dropped(h) { return 126 }
+    Reply.reply(read(h+48),read(h+56),h+64)
+    0
+}
+
+fn check_data(core: u64,h: u64,slot: u64,s: u64,committed: bool) -> u8 needs { Api, Reply,std.Unsafe } {
+    let f = Api.transaction(Api.clone_core(core,s),h)
+    defer { Api.free_void(f) }
+    if !enter(f,h) { return 117 }
+    let g = Api.load_data(read(h+40))
+    defer { Api.free_buf(g) }
+    for i in 0..128 {
+        Api.poll_buf(g,Api.wake_ptr().raw(),slot)
+        if Api.wait(read(slot),3000) != 0 { return 118 }
+        if byte(slot+8) == 1 {
+            let b = Api.end_buf(g,s)
+            let ok = if committed { matches(b,"\x01\x00\x00\x00\x01A") } else { matches(b,"\x00") }
+            if b.data != 0 { dispose(move b) }
+            if status_code(s) != 0 || !ok { return 119 }
+            return finish(f,h,s,false)
+        }
+    }
+    120
+}
+
+fn exercise(cc: u64,second_path: str,secret: u64,slot: u64,s: u64,initial: bool) -> u8 needs { Api, Reply,std.Unsafe } {
+    let db = open_db(second_path,secret+32,slot,s)
+    if status_code(s) != 0 || db == 0 { return 121 }
+    let other = Api.core(db,s)
+    if status_code(s) != 0 || other == 0 { return 122 }
+    defer { Api.free_core(other,s) }
+    let base = slot+160
+    if initial {
+        let r = pair(cc,other,base,s)
+        if r != 0 { return r }
+        if !dropped(base) || !dropped(base+96) { return 123 }
+        return interrupt(cc,base+480,s)
+    } else {
+        let a = check_data(cc,base+288,slot,s,true)
+        if a != 0 { return a }
+        let b = check_data(other,base+384,slot,s,false)
+        if b != 0 { return b }
+        if !dropped(base+288) || !dropped(base+384) { return 124 }
+    }
+    0
+}
+
+// CT-28 diagnostic. Two credentials with exactly the same client identifier.
+fn fresh(s: u64) -> Buffer needs { Api,std.Unsafe } {
+    let user = Api.uuid(lower("00000000-0000-4000-8000-000000000001"),s)
+    assert status_code(s) == 0 && user != 0
+    let device = Api.device(1,s)
+    assert status_code(s) == 0 && device != 0
+    let id = Api.client(user,device,lower("example.invalid"),s)
+    assert status_code(s) == 0 && id != 0
+    let key = Api.basic(lower("\x00\x00\x00\x01"),id,s)
+    assert status_code(s) == 0 && key != 0
+    let b = Api.pem(key,s)
+    assert status_code(s) == 0 && b.len > 72 && b.len < 160
+    b
+}
+
+fn admission(s: u64) -> u8 needs { Api,std.Unsafe,std.sys.Host } fails { std.sys.IoError } {
+    let first = fresh(s)
+    let other = fresh(s)
+    let different = false
+    if first.len == other.len {
+        for i in 0..first.len { if byte(first.data+i) != byte(other.data+i) { different = true } }
+    }
+    dispose(move first)
+    dispose(move other)
+    if !different { return 150 }
+    std.sys.Stdio.write_out("same ID distinct keys\n")?
+    // OpenMLS c660b9c messages.json[0].mls_key_package, excluding the
+    // four-byte MLSMessage header. This is a parsing fixture only.
+    let vector: [u8;291] = [0,1,0,1,32,199,73,234,8,179,211,55,132,236,247,153,193,80,237,138,67,88,14,28,193,42,26,137,56,34,84,123,163,192,33,172,118,32,30,68,238,42,39,84,13,92,101,163,241,224,123,203,43,165,88,149,154,210,33,104,212,222,127,24,2,1,169,182,102,34,32,56,165,231,72,30,32,175,231,229,0,203,48,101,166,126,190,156,44,62,205,83,125,68,121,48,145,89,254,34,21,196,181,0,1,5,65,108,105,99,101,2,0,1,6,0,1,0,2,0,3,2,0,1,12,0,1,0,2,0,3,0,4,0,5,0,7,2,0,1,1,0,0,0,0,100,8,132,36,0,0,0,0,100,119,80,52,0,64,64,76,223,239,31,220,141,4,117,131,83,243,240,124,47,231,40,47,160,33,93,220,114,68,26,51,18,78,245,16,109,248,88,248,111,87,174,254,8,242,85,69,13,241,36,59,99,11,141,211,145,44,191,45,148,175,118,18,250,74,7,66,12,183,13,0,64,64,19,109,161,136,227,183,115,225,46,118,201,190,101,79,123,81,252,148,187,143,125,83,5,158,124,226,66,29,146,38,232,209,99,114,9,211,214,94,209,171,10,25,142,30,99,226,5,45,253,174,133,96,159,125,6,149,28,246,46,246,106,18,179,0]
+    let raw = Api.buf(295,s)
+    assert status_code(s) == 0 && raw.len == 295 && raw.data != 0
+    put(raw.data,0)
+    put(raw.data+1,0)
+    put(raw.data+2,1)
+    put(raw.data+3,35)
+    for i in 0..291 { put(raw.data+4+i,vector[i]) }
+    let k = Api.incoming(move raw,s)
+    if status_code(s) != 0 || k == 0 { return 151 }
+    let b = Api.serialized(Api.copy_package(k,s),s)
+    if status_code(s) != 0 || b.len != 295 || b.data == 0 { return 152 }
+    for i in 0..291 { if byte(b.data+4+i) != vector[i] { return 153 } }
+    dispose(move b)
+    let r = Api.reference(k,s)
+    let tag = status_code(s)
+    std.sys.Stdio.write_out("roundtrip 291 ref tag=$tag\n")?
+    if r != 0 { Api.free_ref(r,s) }
+    if tag != 0 || r == 0 { return 154 }
+    0
+}
+
+fn probe() -> u8 needs { Api, Reply, std.Unsafe, std.sys.Host } fails { std.sys.IoError } {
+    let token = 0u64
+    if Api.token(Api.process(),8,mut token) == 0 { return 89 }
+    defer { let _ = Api.close(token) }
+    let isolated = 0u32
+    let used = 0u32
+    if Api.info(token,29,mut isolated,4,mut used) == 0 || isolated != 1 { return 90 }
+    let args = std.os.args()
+    if args.len() > 0 && args[0] == "lifecycle" { return lifecycle() }
+    if args.len() == 2 && (args[0] == "sponsor" || args[0] == "candidate") { return endpoints(args[0] == "sponsor",false,false,0,0) }
+    if args.len() == 2 && (args[0] == "screenA" || args[0] == "screenB") { return endpoints(args[0] == "screenA",true,false,0,0) }
+    if args.len() == 3 && (args[0] == "observe" || args[0] == "observeUI") {
+        let rx = args[1].parse_u64() ?? 0
+        let tx = args[2].parse_u64() ?? 0
+        if rx == 0 || tx == 0 { return 84 }
+        return endpoints(true,args[0] == "observeUI",true,rx,tx)
+    }
+    if args.len() == 2 && (args[0] == "remote" || args[0] == "remoteUI") { return endpoints(false,args[0] == "remoteUI",true,0,0) }
+    if args.len() > 0 && args[0] == "pairing" { return trial_pairing()? }
+    let slot = Api.alloc(64,736)
+    if slot == 0 { return 91 }
+    defer { for i in 0..9 { write(slot+48+8*i,0) } }
+    write(slot+128,Api.begin_ptr().raw())
+    write(slot+136,Api.drop_command_ptr().raw())
+    Api.install(slot+128)
+    for i in 0..6 {
+        for offset in [0u64,16u64,24u64,32u64] {
+            let e = Api.event(0,0,0,0)
+            if e == 0 { return 92 }
+            write(slot+160+96*i+offset,e)
+        }
+    }
+    let ev = Api.event(0,0,0,0)
+    if ev == 0 { return 92 }
+    defer { let _ = Api.close(ev) }
+    write(slot,ev)
+    let s = slot+16
+    let v = Api.version(s)
+    let right = status_code(s) == 0 && matches(v,"12.0.0")
+    dispose(move v)
+    if !right { return 93 }
+    std.sys.Stdio.write_out("Wire v12.0.0 isolated\n")?
+    let secret = slot+48
+    if Api.random(0,secret,72,2) != 0 { return 94 }
+    let suffix = read(secret+64)
+    let path = "D:\\IRIS\\Torus-W0\\wire-probe\\fixture\\store-$suffix.db"
+    for step in 0..3 {
+        let wrong = step == 1
+        let db = open_db(path,if wrong { secret+32 } else { secret },slot,s)
+        let code = status_code(s)
+        std.sys.Stdio.write_out("open $step tag=$code\n")?
+        if wrong {
+            if db != 0 { Api.close_db(db,s); return 95 }
+            if code != 7 { return 96 }
+        } else {
+            if code != 0 || db == 0 { return 97 }
+            let cc = Api.core(db,s)
+            if status_code(s) != 0 || cc == 0 { return 98 }
+            let r = exercise(cc,"$path.other",secret,slot,s,step == 0)
+            Api.free_core(cc,s)
+            if r != 0 { return r }
+            if status_code(s) != 0 { return 99 }
+        }
+    }
+    for i in 0..6 {
+        for offset in [0u64,16u64,24u64,32u64] {
+            if Api.close(read(slot+160+96*i+offset)) == 0 { return 127 }
+        }
+    }
+    std.sys.Stdio.write_out("overlap, queued and active cancel, late reply, commit, rollback and cold reopen verified\n")?
+    admission(s)?
+}
+
+pub fn main() -> u8 {
+    provide { Api, std.Unsafe, std.sys.Host } {
+        provide { Reply } { probe() catch { std.sys.IoError { .. } => 199 } }
+    }
+}

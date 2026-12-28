@@ -1,0 +1,9 @@
+Package {
+    name: "continuity"
+    version: "0.1.0"
+    entry: "continuity.main"
+    ffi: Ffi {
+        symbols: ["CreateFileW","ReadFile","BCryptGenRandom","CloseHandle","GetLastError","BCryptOpenAlgorithmProvider","BCryptCloseAlgorithmProvider","BCryptHash","BCryptGenerateKeyPair","BCryptFinalizeKeyPair","BCryptExportKey","BCryptImportKeyPair","BCryptDestroyKey","BCryptSignHash","BCryptVerifySignature"]
+        windows: Link { libs: ["kernel32","bcrypt"] }
+    }
+}

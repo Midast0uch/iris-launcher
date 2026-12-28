@@ -1,0 +1,257 @@
+namespace witness
+
+// Windows x64 CT-50 synthetic fixture. This is not a Vault or a live service.
+extern service Trial {
+    fn process() -> u64 = "GetCurrentProcess"
+    fn terminate(process: u64,status: u32) -> i32 = "TerminateProcess"
+    fn random(alg: u64,@ptr mut data: [u8],len: u32,flags: u32) -> i32 = "BCryptGenRandom"
+    fn file(@ptr path: [u16],access: u32,share: u32,security: u64,mode: u32,flags: u32,template: u64) -> u64 = "CreateFileW"
+    fn read(file: u64,@ptr mut data: [u8],len: u32,mut n: u32,ov: u64) -> i32 = "ReadFile"
+    fn close(file: u64) -> i32 = "CloseHandle"
+    fn write(file: u64,@ptr data: [u8],len: u32,mut n: u32,ov: u64) -> i32 = "WriteFile"
+    fn flush(file: u64) -> i32 = "FlushFileBuffers"
+    fn alloc(flags: u32,size: u64) -> u64 = "LocalAlloc"
+    fn free(p: u64) -> u64 = "LocalFree"
+    fn protect(@ptr input: [u64],desc: u64,entropy: u64,reserved: u64,prompt: u64,flags: u32,@ptr mut output: [u64]) -> i32 = "CryptProtectData"
+    fn unprotect(@ptr input: [u64],desc: u64,entropy: u64,reserved: u64,prompt: u64,flags: u32,@ptr mut output: [u64]) -> i32 = "CryptUnprotectData"
+    fn save(file: u64,data: u64,len: u32,mut n: u32,ov: u64) -> i32 = "WriteFile"
+    fn restore(file: u64,data: u64,len: u32,mut n: u32,ov: u64) -> i32 = "ReadFile"
+    fn open(mut alg: u64,@ptr name: [u16],impl: u64,flags: u32) -> i32 = "BCryptOpenAlgorithmProvider"
+    fn release(alg: u64,flags: u32) -> i32 = "BCryptCloseAlgorithmProvider"
+    fn hash(alg: u64,key: u64,key_size: u32,@ptr bytes: [u8],size: u32,@ptr mut out: [u8],n: u32) -> i32 = "BCryptHash"
+}
+
+extern service Cng {
+    fn generate(alg: u64,mut key: u64,bits: u32,flags: u32) -> i32 = "BCryptGenerateKeyPair"
+    fn finish(key: u64,flags: u32) -> i32 = "BCryptFinalizeKeyPair"
+    fn public_blob(key: u64,base: u64,@ptr kind: [u16],@ptr mut body: [u8],size: u32,mut n: u32,flags: u32) -> i32 = "BCryptExportKey"
+    fn load(alg: u64,base: u64,@ptr kind: [u16],mut key: u64,@ptr body: [u8],n: u32,flags: u32) -> i32 = "BCryptImportKeyPair"
+    fn export_secret(key: u64,base: u64,@ptr kind: [u16],body: u64,size: u32,mut n: u32,flags: u32) -> i32 = "BCryptExportKey"
+    fn import_secret(alg: u64,base: u64,@ptr kind: [u16],mut key: u64,body: u64,n: u32,flags: u32) -> i32 = "BCryptImportKeyPair"
+    fn destroy(key: u64) -> i32 = "BCryptDestroyKey"
+    fn sign(key: u64,pad: u64,@ptr digest: [u8],n: u32,@ptr mut sig: [u8],size: u32,mut used: u32,flags: u32) -> i32 = "BCryptSignHash"
+    fn verify(key: u64,pad: u64,@ptr digest: [u8],n: u32,@ptr sig: [u8],size: u32,flags: u32) -> i32 = "BCryptVerifySignature"
+}
+
+fn acquire(name: str,create: bool,writable: bool) -> u64 needs { Trial,std.sys.Host } {
+    let path = std.sys.utf8_to_utf16_nul("D:/IRIS/Torus-W0/w312/round2/$name.bin")
+    Trial.file(path.view_of(),if writable { 3221225472 } else { 2147483648 },0,0,if create { 1 } else { 3 },128,0)
+}
+
+fn append(h: u64,data: [u8]) -> bool needs { Trial } {
+    let n = 0u32
+    Trial.write(h,data,data.len.to_u32(),mut n,0) != 0 && n.to_u64() == data.len && Trial.flush(h) != 0
+}
+
+fn wipe(p: u64,size: u64) needs { Trial,std.Unsafe } {
+    for i in 0..size { std.ffi.MutPtr.from_raw<u8>(p+i).write(0u8) }
+    let _ = Trial.free(p)
+}
+
+// Only the disposable witness key is wrapped by current-user DPAPI.
+// Create-only enrollment. A partial store cannot become a new enrollment.
+fn enroll(alg: u64) -> u8 needs { Cng,Trial,std.sys.Host,std.Unsafe } {
+    let ledger = acquire("ledger",true,true)
+    if ledger == 18446744073709551615 { return 21 }
+    defer { let _ = Trial.close(ledger) }
+    let secret = acquire("sealed",true,true)
+    if secret == 18446744073709551615 { return 22 }
+    defer { let _ = Trial.close(secret) }
+    let pin = acquire("public",true,true)
+    if pin == 18446744073709551615 { return 23 }
+    defer { let _ = Trial.close(pin) }
+    let key = 0u64
+    if Cng.generate(alg,mut key,256,0) != 0 { return 24 }
+    defer { let _ = Cng.destroy(key) }
+    if Cng.finish(key,0) != 0 { return 25 }
+    let p = Trial.alloc(64,104)
+    if p == 0 { return 26 }
+    defer wipe(p,104)
+    let kind = std.sys.utf8_to_utf16_nul("ECCPRIVATEBLOB")
+    let used = 0u32
+    if Cng.export_secret(key,0,kind.view_of(),p,104,mut used,0) != 0 || used != 104 { return 27 }
+    let input: [u64;2] = [104,p]
+    let out = [0u64;2]
+    if Trial.protect(input[0..2],0,0,0,0,1,mut out[0..2]) == 0 { return 28 }
+    defer { let _ = Trial.free(out[1]) }
+    let len = out[0] & 4294967295
+    if len == 0 || len >= 4096 || Trial.save(secret,out[1],len.to_u32(),mut used,0) == 0 || used.to_u64() != len || Trial.flush(secret) == 0 { return 29 }
+    let pubkind = std.sys.utf8_to_utf16_nul("ECCPUBLICBLOB")
+    let blob = [0u8;72]
+    if Cng.public_blob(key,0,pubkind.view_of(),mut blob[0..72],72,mut used,0) != 0 || used != 72 { return 30 }
+    if !append(pin,blob[0..72]) || !append(ledger,"TRS50V02") { return 31 }
+    0
+}
+
+fn reopen(alg: u64,mut key: u64) -> bool needs { Cng,Trial,std.sys.Host,std.Unsafe } {
+    let h = acquire("sealed",false,false)
+    if h == 18446744073709551615 { return false }
+    defer { let _ = Trial.close(h) }
+    let p = Trial.alloc(64,4096)
+    if p == 0 { return false }
+    defer { let _ = Trial.free(p) }
+    let n = 0u32
+    if Trial.restore(h,p,4096,mut n,0) == 0 || n == 0 || n >= 4096 { return false }
+    let input: [u64;2] = [n.to_u64(),p]
+    let out = [0u64;2]
+    if Trial.unprotect(input[0..2],0,0,0,0,1,mut out[0..2]) == 0 { return false }
+    let len = out[0] & 4294967295
+    defer wipe(out[1],len)
+    let kind = std.sys.utf8_to_utf16_nul("ECCPRIVATEBLOB")
+    len == 104 && Cng.import_secret(alg,0,kind.view_of(),mut key,out[1],104,0) == 0
+}
+
+fn pin_key(alg: u64,mut key: u64) -> bool needs { Cng,Trial,std.sys.Host } {
+    let h = acquire("public",false,false)
+    if h == 18446744073709551615 { return false }
+    defer { let _ = Trial.close(h) }
+    let data = [0u8;73]
+    let n = 0u32
+    if Trial.read(h,mut data[0..73],73,mut n,0) == 0 || n != 72 { return false }
+    let kind = std.sys.utf8_to_utf16_nul("ECCPUBLICBLOB")
+    Cng.load(alg,0,kind.view_of(),mut key,data[0..72],72,0) == 0
+}
+
+// Fixed lab authority. No caller can select a free-form payload.
+// Both the generation and prior operation are part of the test fixture.
+fn commitment(hash: u64,g: u32,nonce: str,mut digest: [u8]) -> bool needs { Trial } {
+    if g != 1 && g != 2 { return false }
+    let record = if g == 1 { "0>1:alpha:A" } else { "0>1:alpha:A/1>2:beta:B" }
+    let frame = "TRS50V02:lab:device1:policy1:$record:$nonce"
+    Trial.hash(hash,0,0,frame,frame.len.to_u32(),mut digest,32) == 0
+}
+
+fn signed(hash: u64,key: u64,pin: u64,g: u32,nonce: str,mut sig: [u8]) -> bool needs { Trial,Cng } {
+    let digest = [0u8;32]
+    let used = 0u32
+    if !commitment(hash,g,nonce,mut digest[0..32]) { return false }
+    if Cng.sign(key,0,digest[0..32],32,mut sig,64,mut used,0) != 0 || used != 64 { return false }
+    Cng.verify(pin,0,digest[0..32],32,sig,64,0) == 0
+}
+
+fn act(alg: u64,hash: u64,op: str,arg: str) -> u8 needs { Cng,Trial,std.sys.Host,std.Unsafe } fails { std.sys.IoError } {
+    let query = op == "read" || op == "old"
+    let reserve = op == "reserve1" || op == "reserve2"
+    if !query && !reserve && op != "first" && op != "next" && op != "interrupt" { return 2 }
+    let h = acquire(if op == "old" { "earlier" } else { "ledger" },false,!query)
+    if h == 18446744073709551615 { return 32 }
+    defer { let _ = Trial.close(h) }
+    let pin = 0u64
+    if !pin_key(alg,mut pin) { return 33 }
+    defer { let _ = Cng.destroy(pin) }
+    let data = [0u8;393]
+    let n = 0u32
+    if Trial.read(h,mut data[0..393],393,mut n,0) == 0 || (n != 8 && n != 104 && n != 200 && n != 296 && n != 392) { return 34 }
+    let tag: [u8] = "TRS50V02"
+    for i in 0..8 { if data[i] != tag[i] { return 35 } }
+    let entries = (n-8)/96
+    let current = entries/2
+    let pending = entries%2 != 0
+    let record = [0u8;96]
+    for i in 0..entries.to_u64() {
+        let offset = 8+i*96
+        if !commitment(hash,i.to_u32()/2+1,if i%2 == 0 { "reserve" } else { "final" },mut record[0..32]) { return 36 }
+        for j in 0..32 { if record[j] != data[offset+j] { return 37 } }
+        if Cng.verify(pin,0,record[0..32],32,data[offset+32..offset+96],64,0) != 0 { return 38 }
+    }
+    let wanted = if op == "first" || op == "reserve1" { 1u32 } else { 2u32 }
+    if !query {
+        if (wanted == 1 && arg != "alpha-A") || (wanted == 2 && arg != "beta-B") { return 41 }
+        if wanted <= current { return 42 }
+        if wanted != current+1 { return 43 }
+        if pending && reserve { return 11 }
+        if !pending && !reserve { return 64 }
+    } else {
+        if pending { return 63 }
+        if current == 0 || arg.len != 32 { return 44 }
+        let nonce = [0u8;16]
+        let count = std.enc.hex_decode(arg,mut nonce[0..16]) catch { std.Malformed { at } => 0 }
+        if count != 16 { return 45 }
+    }
+    let key = 0u64
+    if !reopen(alg,mut key) { return 46 }
+    defer { let _ = Cng.destroy(key) }
+    if query {
+        if !signed(hash,key,pin,current,arg,mut record[32..96]) { return 47 }
+        let reply: str = ""
+        std.enc.push_hex(mut reply,record[32..96],64)
+        std.sys.Stdio.write_out(reply)?
+        return 0
+    }
+    let phase = if reserve { "reserve" } else { "final" }
+    if !commitment(hash,wanted,phase,mut record[0..32]) ||
+        !signed(hash,key,pin,wanted,phase,mut record[32..96]) { return 48 }
+    if !append(h,record[0..96]) { return 49 }
+    // Lab-only fault injection after flush and before acknowledgement.
+    if op == "interrupt" {
+        let _ = Trial.terminate(Trial.process(),85)
+        return 65
+    }
+    if reserve { 12 } else { 10 }
+}
+
+// The observer uses the public pin only. The expected generation comes
+// from the experiment plan, never from the responding process.
+fn audit(alg: u64,hash: u64,mode: str) -> u8 needs { Trial,Cng,std.sys.Host } fails { std.sys.IoError } {
+    let pin = 0u64
+    if !pin_key(alg,mut pin) { return 50 }
+    defer { let _ = Cng.destroy(pin) }
+    let nonce = [0u8;16]
+    if Trial.random(0,mut nonce[0..16],16,2) != 0 { return 51 }
+    let challenge: str = ""
+    std.enc.push_hex(mut challenge,nonce[0..16],16)
+    let cmd = std.sys.command("D:/IRIS/Torus-W0/w312/round2/worker/witness.exe")
+    std.sys.arg(mut cmd,if mode == "stale" || mode == "joint" { "old" } else { "read" })
+    std.sys.arg(mut cmd,challenge)
+    std.sys.timeout(mut cmd,5000000000u64)
+    let out = provide { std.sys.SystemProcess } { std.sys.Process.run_status(cmd)? }
+    match out.status {
+        std.sys.Exit.Code { code } => if code != 0 { return 52 },
+        _ => return 53,
+    }
+    if out.stderr.len != 0 || out.stdout.len != 128 { return 54 }
+    let sig = [0u8;64]
+    let count = std.enc.hex_decode(out.stdout,mut sig[0..64]) catch { std.Malformed { at } => 0 }
+    if count != 64 { return 55 }
+    let digest = [0u8;32]
+    let observed = 0u32
+    for g in [1u32,2u32] {
+        if !commitment(hash,g,challenge,mut digest[0..32]) { return 56 }
+        if Cng.verify(pin,0,digest[0..32],32,sig[0..64],64,0) == 0 { observed = g }
+    }
+    if observed == 0 { return 57 }
+    std.sys.Stdio.write_out("authenticated=$observed\n")?
+    if mode == "unknown" { return 58 }
+    // Both views select generation one. A matching stale view is insufficient.
+    if mode == "joint" {
+        if observed != 1 { return 66 }
+        return 58
+    }
+    let expected = if mode == "one" { 1u32 } else { 2u32 }
+    if observed != expected { return 59 }
+    0
+}
+
+fn run(args: Vec<str>) -> u8 needs { Trial,Cng,std.sys.Host,std.Unsafe } fails { std.sys.IoError } {
+    let alg = 0u64
+    let hash = 0u64
+    let sha = std.sys.utf8_to_utf16_nul("SHA256")
+    let ec = std.sys.utf8_to_utf16_nul("ECDSA_P256")
+    if Trial.open(mut hash,sha.view_of(),0,0) != 0 { return 60 }
+    defer { let _ = Trial.release(hash,0) }
+    if Trial.open(mut alg,ec.view_of(),0,0) != 0 { return 61 }
+    defer { let _ = Trial.release(alg,0) }
+    if args.len() == 1 && args[0] == "enroll" { return enroll(alg) }
+    if args.len() != 2 { return 1 }
+    if args[0] == "audit" {
+        if args[1] != "one" && args[1] != "two" && args[1] != "unknown" && args[1] != "stale" && args[1] != "joint" { return 3 }
+        return audit(alg,hash,args[1])?
+    }
+    act(alg,hash,args[0],args[1])?
+}
+
+pub fn main() -> u8 {
+    provide { Trial,Cng,std.sys.Host,std.Unsafe } {
+        run(std.os.args()) catch { std.sys.IoError { .. } => 62 }
+    }
+}

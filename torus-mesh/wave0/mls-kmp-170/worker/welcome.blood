@@ -1,0 +1,189 @@
+namespace kmpstage
+
+// The two synthetic groups have no PSKs. Supply a public Function1 returning null.
+fn no_psks(e: u64,b: u64) -> u64 needs { Native,Java,std.Unsafe,std.sys.Host } {
+    let obj = lookup(e,b,"java/lang/Object")
+    let fn1 = lookup(e,b,"kotlin/jvm/functions/Function1")
+    if obj == 0 || fn1 == 0 { return 0 }
+    let handles = "java/lang/invoke/MethodHandles"
+    let nil = invoke(e,b,0,handles,"constant","(Ljava/lang/Class;Ljava/lang/Object;)Ljava/lang/invoke/MethodHandle;",[obj,0u64])
+    let types = invoke(e,b,0,"java/util/Collections","singletonList","(Ljava/lang/Object;)Ljava/util/List;",[obj])
+    if nil == 0 || types == 0 { return 0 }
+    let handle = invoke(e,b,0,handles,"dropArguments","(Ljava/lang/invoke/MethodHandle;ILjava/util/List;)Ljava/lang/invoke/MethodHandle;",[nil,0u64,types])
+    if handle == 0 { return 0 }
+    invoke(e,b,0,"java/lang/invoke/MethodHandleProxies","asInterfaceInstance","(Ljava/lang/Class;Ljava/lang/invoke/MethodHandle;)Ljava/lang/Object;",[fn1,handle])
+}
+
+fn welcome_int(e: u64,b: u64,obj: u64,owner: str,name: str) -> i32 needs { Java,std.Unsafe } {
+    if obj == 0 { return -1 }
+    let id = method(e,b,lookup(e,b,owner),name,"()I",false)
+    if id == 0 { return -1 }
+    let value = Java.int_value(table(e,51),e,obj,id,0)
+    if failed(e) { return -1 }
+    value
+}
+
+fn add_extension(e: u64,b: u64,original: u64,changed: bool) -> u8 needs { Native,Java,std.Unsafe,std.sys.Host } {
+    let group = "com/vitorpamplona/mls/group/MlsGroup"
+    let ext = "com/vitorpamplona/mls/tree/Extension"
+    if changed {
+        // Three zero length vectors. New Java byte arrays are zero initialized.
+        let zeros = Java.array(table(e,176),e,3)
+        if failed(e) || zeros == 0 { return 54 }
+        let extra = invoke(e,b,0,ext,"<init>","(I[B)V",[3u64,zeros])
+        if extra == 0 { return 55 }
+        let items = invoke(e,b,0,"java/util/Collections","singletonList","(Ljava/lang/Object;)Ljava/util/List;",[extra])
+        if items == 0 { return 56 }
+        if invoke(e,b,original,group,"proposeGroupContextExtensions","(Ljava/util/List;)Lcom/vitorpamplona/mls/messages/Proposal\x24GroupContextExtensions;",[items]) == 0 { return 57 }
+    }
+    0
+}
+
+fn welcome_trial(e: u64,b: u64,changed: bool,commit_case: bool,extra: bool,trial: str) -> u8 needs { Native,Java,std.Unsafe,std.sys.Host } {
+    let group = "com/vitorpamplona/mls/group/MlsGroup"
+    let maker = constant(e,b,"com/vitorpamplona/mls/group/MlsGroup","Companion","Lcom/vitorpamplona/mls/group/MlsGroup\x24Companion;")
+    let rules = constant(e,b,"com/vitorpamplona/mls/group/MlsGroupPolicy","Companion","Lcom/vitorpamplona/mls/group/MlsGroupPolicy\x24Companion;")
+    let suites = constant(e,b,"com/vitorpamplona/mls/crypto/MlsCipherSuite","Companion","Lcom/vitorpamplona/mls/crypto/MlsCipherSuite\x24Companion;")
+    if maker == 0 || rules == 0 || suites == 0 { return 43 }
+    let policy = invoke(e,b,rules,"com/vitorpamplona/mls/group/MlsGroupPolicy\x24Companion","getPermissive","()Lcom/vitorpamplona/mls/group/MlsGroupPolicy;",[0u64])
+    if policy == 0 { return 44 }
+    let caps = invoke(e,b,0,"com/vitorpamplona/mls/tree/Capabilities","<init>","()V",[0u64])
+    let suite = invoke(e,b,suites,"com/vitorpamplona/mls/crypto/MlsCipherSuite\x24Companion","getDEFAULT","()Lcom/vitorpamplona/mls/crypto/MlsCipherSuite;",[0u64])
+    let empty = invoke(e,b,0,"java/util/Collections","emptyList","()Ljava/util/List;",[0u64])
+    let wire = constant(e,b,"com/vitorpamplona/mls/framing/WireFormat","PUBLIC_MESSAGE","Lcom/vitorpamplona/mls/framing/WireFormat;")
+    if caps == 0 || suite == 0 || empty == 0 || wire == 0 { return 45 }
+    let identity = Java.array(table(e,176),e,if changed { 3 } else { 1 })
+    if failed(e) || identity == 0 { return 46 }
+    let aad = Java.array(table(e,176),e,0)
+    if failed(e) || aad == 0 { return 47 }
+    let factory = "com/vitorpamplona/mls/group/MlsGroup\x24Companion"
+    let original = invoke(e,b,maker,factory,"create","([B[BLjava/util/List;Ljava/util/List;Lcom/vitorpamplona/mls/group/MlsGroupPolicy;Lcom/vitorpamplona/mls/tree/Capabilities;Lcom/vitorpamplona/mls/tree/Extension;[BLcom/vitorpamplona/mls/crypto/MlsCipherSuite;)Lcom/vitorpamplona/mls/group/MlsGroup;",[identity,0u64,empty,empty,policy,caps,0u64,0u64,suite])
+    if original == 0 { return 48 }
+    let recipient = Java.array(table(e,176),e,if changed { 4 } else { 2 })
+    if failed(e) || recipient == 0 { return 49 }
+    let bundle = invoke(e,b,maker,factory,"createKeyPackage","([BLcom/vitorpamplona/mls/group/MlsGroupPolicy;Ljava/util/List;Lcom/vitorpamplona/mls/tree/Capabilities;Ljava/util/List;Lcom/vitorpamplona/mls/tree/Lifetime;)Lcom/vitorpamplona/mls/messages/KeyPackageBundle;",[recipient,policy,empty,caps,empty,0u64])
+    if bundle == 0 { return 50 }
+    let kp = invoke(e,b,bundle,"com/vitorpamplona/mls/messages/KeyPackageBundle","getKeyPackage","()Lcom/vitorpamplona/mls/messages/MlsKeyPackage;",[0u64])
+    if kp == 0 { return 51 }
+    let encoded = invoke(e,b,kp,"com/vitorpamplona/mls/messages/MlsKeyPackage","toTlsBytes","()[B",[0u64])
+    if encoded == 0 { return 52 }
+    if invoke(e,b,original,group,"proposeAdd","([B)Lcom/vitorpamplona/mls/messages/Proposal\x24Add;",[encoded]) == 0 { return 53 }
+    let ext = "com/vitorpamplona/mls/tree/Extension"
+    let setup = add_extension(e,b,original,changed)
+    if setup != 0 { return setup }
+    let result = invoke(e,b,original,group,"stageCommit","([BLcom/vitorpamplona/mls/framing/WireFormat;ZI)Lcom/vitorpamplona/mls/messages/CommitResult;",[aad,wire,1u64,0u64])
+    if result == 0 { return 58 }
+    let welcome = invoke(e,b,result,"com/vitorpamplona/mls/messages/CommitResult","getWelcomeBytes","()[B",[0u64])
+    if welcome == 0 { return 59 }
+    let resolver = no_psks(e,b)
+    if resolver == 0 { return 60 }
+    let stage = invoke(e,b,maker,factory,"stageWelcome","([BLcom/vitorpamplona/mls/messages/KeyPackageBundle;Lcom/vitorpamplona/mls/group/MlsGroupPolicy;[BLkotlin/jvm/functions/Function1;)Lcom/vitorpamplona/mls/group/StagedWelcome;",[welcome,bundle,policy,0u64,resolver])
+    if stage == 0 { return 61 }
+    let owner = "com/vitorpamplona/mls/group/StagedWelcome"
+    let members = invoke(e,b,stage,owner,"members","()Ljava/util/List;",[0u64])
+    if welcome_int(e,b,members,"java/util/List","size") != 2 { return 62 }
+    if welcome_int(e,b,stage,owner,"getWelcomerLeafIndex") != 0 || welcome_int(e,b,stage,owner,"getLeafIndex") != 1 { return 63 }
+    let extensions = invoke(e,b,stage,owner,"getExtensions","()Ljava/util/List;",[0u64])
+    let count = welcome_int(e,b,extensions,"java/util/List","size")
+    if count == 1 {
+        let found = invoke(e,b,extensions,"java/util/List","get","(I)Ljava/lang/Object;",[0u64])
+        if welcome_int(e,b,found,ext,"getExtensionType") != 3 { return 64 }
+        let data = invoke(e,b,found,ext,"getExtensionData","()[B",[0u64])
+        if data == 0 { return 65 }
+        let n = Java.length(table(e,171),e,data)
+        if failed(e) || n != 3 { return 66 }
+        write(b+1200,0)
+        Java.byte_region(table(e,200),e,data,0,3,b+1200)
+        if failed(e) || read(b+1200) != 0 { return 67 }
+        // Refuse before join and discard all references with this local frame.
+        if !changed { return 68 }
+        return 0
+    }
+    if count != 0 || changed { return 69 }
+    let join = method(e,b,lookup(e,b,owner),"join","()Lcom/vitorpamplona/mls/group/MlsGroup;",false)
+    if join == 0 { return 70 }
+    let joined = Java.object(table(e,36),e,stage,join,0)
+    if failed(e) || joined == 0 { return 71 }
+    let c = lookup(e,b,group)
+    let pending = method(e,b,c,"getHasPendingCommit","()Z",false)
+    let epoch = method(e,b,c,"getEpoch","()J",false)
+    if pending == 0 || epoch == 0 || !matches_state(e,joined,pending,epoch,0,1) { return 72 }
+    let duplicate = Java.object(table(e,36),e,stage,join,0)
+    if !failed(e) || duplicate != 0 { return 73 }
+    if commit_case {
+        return inspect_commit(e,b,maker,policy,original,joined,aad,wire,extra,trial)
+    }
+    0
+}
+
+fn welcome_pair(e: u64,b: u64,commits: bool) -> u8 needs { Native,Java,std.Unsafe,std.sys.Host } {
+    for i in 0..2 {
+        if Java.push(table(e,19),e,128) != 0 { let _ = failed(e); return 74 }
+        let code = welcome_trial(e,b,!commits && i == 1,commits,i == 1,"observe")
+        let _ = Java.pop(table(e,20),e,0)
+        if code != 0 {
+            if i == 1 { return code+100 }
+            return code
+        }
+    }
+    0
+}
+
+// An inbound commit mutates its receiver. Use one private copy of the
+// checkpoint and discard it after inspection. No live promotion in this trial.
+fn inspect_commit(e: u64,b: u64,maker: u64,policy: u64,original: u64,joined: u64,aad: u64,wire: u64,extra: bool,trial: str) -> u8 needs { Native,Java,std.Unsafe,std.sys.Host } {
+    let group = "com/vitorpamplona/mls/group/MlsGroup"
+    let c = lookup(e,b,group)
+    let pending = method(e,b,c,"getHasPendingCommit","()Z",false)
+    let epoch = method(e,b,c,"getEpoch","()J",false)
+    let merge = method(e,b,c,"mergePendingCommit","()V",false)
+    if pending == 0 || epoch == 0 || merge == 0 { return 75 }
+    Java.action(table(e,63),e,original,merge,0)
+    if failed(e) || !matches_state(e,original,pending,epoch,0,1) { return 76 }
+    let setup = add_extension(e,b,original,extra)
+    if setup != 0 { return setup }
+    let next = invoke(e,b,original,group,"stageCommit","([BLcom/vitorpamplona/mls/framing/WireFormat;ZI)Lcom/vitorpamplona/mls/messages/CommitResult;",[aad,wire,1u64,0u64])
+    if next == 0 { return 77 }
+    let bytes = frame(e,b,next)
+    if bytes == 0 { return 78 }
+    let saved = invoke(e,b,joined,group,"saveState","()Lcom/vitorpamplona/mls/group/MlsGroupState;",[0u64])
+    if saved == 0 { return 79 }
+    let encoded = invoke(e,b,saved,"com/vitorpamplona/mls/group/MlsGroupState","encodeTls","()[B",[0u64])
+    if encoded == 0 { return 80 }
+    let codec = constant(e,b,"com/vitorpamplona/mls/group/MlsGroupState","Companion","Lcom/vitorpamplona/mls/group/MlsGroupState\x24Companion;")
+    if codec == 0 { return 81 }
+    let decoded = invoke(e,b,codec,"com/vitorpamplona/mls/group/MlsGroupState\x24Companion","decodeTls","([B)Lcom/vitorpamplona/mls/group/MlsGroupState;",[encoded])
+    if decoded == 0 { return 82 }
+    let candidate = invoke(e,b,maker,"com/vitorpamplona/mls/group/MlsGroup\x24Companion","restore","(Lcom/vitorpamplona/mls/group/MlsGroupState;Lcom/vitorpamplona/mls/group/MlsGroupPolicy;)Lcom/vitorpamplona/mls/group/MlsGroup;",[decoded,policy])
+    if candidate == 0 { return 83 }
+    let msg = invoke(e,b,candidate,group,"processMessage","([B)Lcom/vitorpamplona/mls/group/ProcessedMessage;",[bytes])
+    let applied = "com/vitorpamplona/mls/group/ProcessedMessage\x24AppliedCommit"
+    let kind = lookup(e,b,applied)
+    if msg == 0 || kind == 0 || Java.instance(table(e,32),e,msg,kind) != 1 || failed(e) { return 84 }
+    let sender = invoke(e,b,msg,applied,"getSender","()Lcom/vitorpamplona/mls/framing/Sender;",[0u64])
+    if welcome_int(e,b,sender,"com/vitorpamplona/mls/framing/Sender","getLeafIndex") != 0 { return 85 }
+    let proposals = invoke(e,b,msg,applied,"getProposals","()Ljava/util/List;",[0u64])
+    let members = invoke(e,b,candidate,group,"members","()Ljava/util/List;",[0u64])
+    if welcome_int(e,b,members,"java/util/List","size") != 2 { return 86 }
+    let extensions = invoke(e,b,candidate,group,"getExtensions","()Ljava/util/List;",[0u64])
+    let expected = if extra { 1i32 } else { 0i32 }
+    if welcome_int(e,b,proposals,"java/util/List","size") != expected || welcome_int(e,b,extensions,"java/util/List","size") != expected { return 87 }
+    if extra {
+        let found = invoke(e,b,extensions,"java/util/List","get","(I)Ljava/lang/Object;",[0u64])
+        let ext = "com/vitorpamplona/mls/tree/Extension"
+        if welcome_int(e,b,found,ext,"getExtensionType") != 3 { return 88 }
+        let data = invoke(e,b,found,ext,"getExtensionData","()[B",[0u64])
+        if data == 0 { return 89 }
+        let n = Java.length(table(e,171),e,data)
+        if failed(e) || n != 3 { return 90 }
+        write(b+1200,0)
+        Java.byte_region(table(e,200),e,data,0,3,b+1200)
+        if failed(e) || read(b+1200) != 0 { return 91 }
+    }
+    if !matches_state(e,candidate,pending,epoch,0,2) || !matches_state(e,joined,pending,epoch,0,1) { return 92 }
+    let prior = invoke(e,b,joined,group,"getExtensions","()Ljava/util/List;",[0u64])
+    if welcome_int(e,b,prior,"java/util/List","size") != 0 { return 93 }
+    if trial == "seed" { return journal_seed(e,b,original,candidate,bytes) }
+    if trial == "receipt" { return peer_receipt(e,b,original,candidate,bytes) }
+    0
+}

@@ -1,0 +1,97 @@
+namespace freshness
+
+// CT-46 research only. Compare sealed artifacts without opening their payloads.
+// One fixed device, group and operation. No grants, callbacks or live effects.
+extern service Trial {
+    fn file(@ptr path: [u16],access: u32,share: u32,security: u64,mode: u32,flags: u32,template: u64) -> u64 = "CreateFileW"
+    fn read(file: u64,@ptr mut data: [u8],len: u32,mut n: u32,ov: u64) -> i32 = "ReadFile"
+    fn write(file: u64,@ptr data: [u8],len: u32,mut n: u32,ov: u64) -> i32 = "WriteFile"
+    fn flush(file: u64) -> i32 = "FlushFileBuffers"
+    fn close(file: u64) -> i32 = "CloseHandle"
+    fn error() -> u32 = "GetLastError"
+    fn open(mut alg: u64,@ptr name: [u16],impl: u64,flags: u32) -> i32 = "BCryptOpenAlgorithmProvider"
+    fn release(alg: u64,flags: u32) -> i32 = "BCryptCloseAlgorithmProvider"
+    fn hash(alg: u64,key: u64,key_size: u32,@ptr bytes: [u8],size: u32,@ptr mut out: [u8],n: u32) -> i32 = "BCryptHash"
+}
+
+fn fingerprint(alg: u64,folder: str,name: str,mut out: [u8]) -> u8 needs { Trial,std.sys.Host } {
+    let path = std.sys.utf8_to_utf16_nul("D:/IRIS/Torus-W0/freshness/$folder/$name.bin")
+    let h = Trial.file(path.view_of(),2147483648,1,0,3,128,0)
+    if h == 18446744073709551615 {
+        if Trial.error() == 2 { return 20 }
+        return 21
+    }
+    defer { let _ = Trial.close(h) }
+    let bytes = [0u8;8192]
+    let n = 0u32
+    if Trial.read(h,mut bytes[0..8192],8192,mut n,0) == 0 || n == 0 || n >= 8192 { return 22 }
+    if Trial.hash(alg,0,0,bytes[0..n.to_u64()],n,mut out,32) != 0 { return 23 }
+    0
+}
+
+fn append(h: u64,data: [u8]) -> bool needs { Trial } {
+    let sent = 0u32
+    Trial.write(h,data,data.len.to_u32(),mut sent,0) != 0 && sent.to_u64() == data.len && Trial.flush(h) != 0
+}
+
+// The witness owns its file. Every worker starts from a fresh handle.
+// No automatic enrollment on open failure. A torn record cannot authorize.
+fn inspect(action: str,folder: str,store: str) -> u8 needs { Trial,std.sys.Host } {
+    if action != "enroll" && action != "finalize" && action != "read" { return 2 }
+    if folder != "current" && folder != "earlier" && folder != "second" && folder != "altered" { return 3 }
+    if store != "witness" && store != "empty" && store != "stale" && store != "broken" && store != "race" { return 4 }
+    if action != "read" && store != "witness" && store != "race" { return 5 }
+    if action == "enroll" && folder != "earlier" { return 6 }
+    let alg = 0u64
+    let name = std.sys.utf8_to_utf16_nul("SHA256")
+    if Trial.open(mut alg,name.view_of(),0,0) != 0 { return 7 }
+    defer { let _ = Trial.release(alg,0) }
+    let path = std.sys.utf8_to_utf16_nul("D:/IRIS/Torus-W0/freshness/$store/v3.bin")
+    let writing = action != "read"
+    let h = Trial.file(path.view_of(),if writing { 3221225472 } else { 2147483648 },0,0,if action == "enroll" { 1 } else { 3 },128,0)
+    if h == 18446744073709551615 { return 30 }
+    defer { let _ = Trial.close(h) }
+    // Bind the approved candidate at reservation. The independent fixture
+    // provides an expected artifact, never a caller-selected filename.
+    // A trailing digest detects incomplete appends, not malicious rewrites.
+    let proposed = [0u8;136]
+    let format: [u8] = "TRS46V03"
+    for i in 0..8 { proposed[128+i] = format[i] }
+    if fingerprint(alg,folder,"pending",mut proposed[0..32]) != 0 ||
+        fingerprint(alg,folder,"peer",mut proposed[32..64]) != 0 ||
+        fingerprint(alg,folder,"reply",mut proposed[64..96]) != 0 { return 31 }
+    let state = fingerprint(alg,folder,"decision",mut proposed[96..128])
+    if state != 0 && state != 20 { return 32 }
+    if action == "enroll" {
+        if state != 20 || fingerprint(alg,"approved","decision",mut proposed[96..128]) != 0 { return 33 }
+        if !append(h,proposed[0..136]) { return 33 }
+        return 0
+    }
+    let known = [0u8;169]
+    let n = 0u32
+    if Trial.read(h,mut known[0..169],169,mut n,0) == 0 || (n != 136 && n != 168) { return 34 }
+    for i in 0..8 { if known[128+i] != format[i] { return 38 } }
+    for i in 0..96 { if known[i] != proposed[i] { return 35 } }
+    let stamp = [0u8;32]
+    if Trial.hash(alg,0,0,known[0..136],136,mut stamp[0..32],32) != 0 { return 36 }
+    if n == 168 {
+        for i in 0..32 { if stamp[i] != known[136+i] { return 37 } }
+        if state == 20 { return 40 }
+    }
+    if state == 0 {
+        for i in 96..128 { if known[i] != proposed[i] { return 41 } }
+        if n == 168 { return 42 }
+    }
+    // Finalize models a trusted writer request. Recovery only reads.
+    if action != "finalize" || state != 0 { return 43 }
+    if !append(h,stamp[0..32]) { return 44 }
+    10
+}
+
+pub fn main() -> u8 {
+    provide { Trial,std.sys.Host } {
+        let args = std.os.args()
+        if args.len() != 3 { return 1 }
+        inspect(args[0],args[1],args[2])
+    }
+}

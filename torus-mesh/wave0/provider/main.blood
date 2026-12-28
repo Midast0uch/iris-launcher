@@ -1,0 +1,113 @@
+namespace provider
+
+// Pinned UniFFI 0.31.2 x64 by-value RustBuffer. Rust owns buffers after lowering.
+@repr(C)
+struct Buffer { cap: u64, len: u64, data: u64 }
+
+extern service Api {
+    fn alloc(flags: u32, n: u64) -> u64 = "LocalAlloc"
+    fn release(p: u64) -> u64 = "LocalFree"
+    fn close(h: u64) -> i32 = "CloseHandle"
+    fn process() -> u64 = "GetCurrentProcess"
+    fn token(p: u64, access: u32, mut h: u64) -> i32 = "OpenProcessToken"
+    fn info(h: u64, k: u32, mut v: u32, n: u32, mut used: u32) -> i32 = "GetTokenInformation"
+    fn buf(n: u64, status: u64) -> Buffer = "ffi_nostr_sdk_ffi_rustbuffer_alloc"
+    fn drop_buf(move b: Buffer, status: u64) = "ffi_nostr_sdk_ffi_rustbuffer_free"
+    fn generate(s: u64) -> u64 = "uniffi_nostr_sdk_ffi_fn_constructor_keys_generate"
+    fn clone_keys(k: u64,s: u64) -> u64 = "uniffi_nostr_sdk_ffi_fn_clone_keys"
+    fn free_keys(k: u64,s: u64) = "uniffi_nostr_sdk_ffi_fn_free_keys"
+    fn secret(k: u64,s: u64) -> u64 = "uniffi_nostr_sdk_ffi_fn_method_keys_secret_key"
+    fn public_key(k: u64,s: u64) -> u64 = "uniffi_nostr_sdk_ffi_fn_method_keys_public_key"
+    fn encrypt(sk: u64,pk: u64,move msg: Buffer,move version: Buffer,s: u64) -> Buffer = "uniffi_nostr_sdk_ffi_fn_func_nip44_encrypt"
+    fn decrypt(sk: u64,pk: u64,move msg: Buffer,s: u64) -> Buffer = "uniffi_nostr_sdk_ffi_fn_func_nip44_decrypt"
+}
+
+fn read(p: u64) -> u64 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u64>(p).read() }
+fn byte(p: u64) -> u8 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u8>(p).read() }
+fn put(p: u64,v: u8) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u8>(p).write(v) }
+
+fn lower(data: str) -> Buffer needs { Api, std.Unsafe } {
+    let status = Api.alloc(64,32)
+    assert status != 0
+    defer { let _ = Api.release(status) }
+    let b = Api.buf(data.len(),status)
+    assert byte(status) == 0 && b.len == data.len() && b.data != 0
+    let bytes: [u8] = data
+    for i in 0..bytes.len { put(b.data+i,bytes[i]) }
+    b
+}
+
+fn dispose(move b: Buffer) needs { Api } {
+    let status = Api.alloc(64,32)
+    if status != 0 { Api.drop_buf(move b,status); let _ = Api.release(status) }
+}
+
+fn open_box(receiver: u64, sender: u64, move payload: Buffer, s: u64) -> Buffer needs { Api, std.Unsafe } {
+    let sk = Api.secret(Api.clone_keys(receiver,s),s)
+    assert sk != 0 && byte(s) == 0
+    let pk = Api.public_key(Api.clone_keys(sender,s),s)
+    assert pk != 0 && byte(s) == 0
+    Api.decrypt(sk,pk,move payload,s)
+}
+
+fn roundtrip(sender: u64, receiver: u64, s: u64, mode: u8) -> bool needs { Api, std.Unsafe } {
+    let sample = "Torus disposable 44 / π"
+    let sk = Api.secret(Api.clone_keys(sender,s),s)
+    assert sk != 0 && byte(s) == 0
+    let pk = Api.public_key(Api.clone_keys(receiver,s),s)
+    assert pk != 0 && byte(s) == 0
+    let version = Api.buf(4,s)
+    assert byte(s) == 0 && version.len == 4 && version.data != 0
+    for i in 0..4 { put(version.data+i,0) }
+    put(version.data+3,1)
+    let payload = Api.encrypt(sk,pk,lower(sample),move version,s)
+    assert byte(s) == 0 && payload.len >= 132 && payload.data != 0
+    if mode == 1 {
+        let at = payload.data+60
+        put(at,if byte(at) == 65 { 66 } else { 65 })
+    }
+    let peer = if mode == 2 { receiver } else { sender }
+    let plain = open_box(receiver,peer,move payload,s)
+    defer { if plain.data != 0 { dispose(move plain) } }
+    if byte(s) != 0 {
+        let expected = byte(s) == 1 && read(s+16) != 0
+        let err = Buffer { cap: read(s+8), len: read(s+16), data: read(s+24) }
+        if err.data != 0 { dispose(move err) }
+        put(s,0)
+        return mode != 0 && expected
+    }
+    if mode != 0 || plain.len != sample.len() || plain.data == 0 { return false }
+    let bytes: [u8] = sample
+    for i in 0..bytes.len { if byte(plain.data+i) != bytes[i] { return false } }
+    true
+}
+
+fn probe() -> u8 needs { Api, std.Unsafe, std.sys.Host } fails { std.sys.IoError } {
+    let token = 0u64
+    if Api.token(Api.process(),8,mut token) == 0 { return 89 }
+    defer { let _ = Api.close(token) }
+    let isolated = 0u32
+    let used = 0u32
+    if Api.info(token,29,mut isolated,4,mut used) == 0 || isolated != 1 { return 90 }
+    let s = Api.alloc(64,32)
+    if s == 0 { return 91 }
+    defer { let _ = Api.release(s) }
+    let a = Api.generate(s)
+    if a == 0 || byte(s) != 0 { return 92 }
+    defer { Api.free_keys(a,s) }
+    let b = Api.generate(s)
+    if b == 0 || byte(s) != 0 { return 93 }
+    defer { Api.free_keys(b,s) }
+    if !roundtrip(a,b,s,0) { return 94 }
+    if !roundtrip(b,a,s,0) { return 95 }
+    if !roundtrip(a,b,s,1) { return 96 }
+    if !roundtrip(a,b,s,2) { return 97 }
+    std.sys.Stdio.write_out("NIP44 v2 both directions, mutation and wrong peer refused\n")?
+    0
+}
+
+pub fn main() -> u8 {
+    provide { Api, std.Unsafe, std.sys.Host } {
+        probe() catch { std.sys.IoError { .. } => 199 }
+    }
+}

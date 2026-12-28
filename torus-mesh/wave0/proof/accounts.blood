@@ -1,0 +1,124 @@
+namespace vault
+
+// CT-7. Published English vectors only. No input, enrollment or private output.
+extern service Account {
+    fn init(flags: u32) -> i32 = "wally_init"
+    fn cleanup(flags: u32) -> i32 = "wally_cleanup"
+    fn randomize(@ptr data: [u8],len: u64) -> i32 = "wally_secp_randomize"
+    fn valid(w: u64,@ptr words: [u8]) -> i32 = "bip39_mnemonic_validate"
+    fn seed(@ptr words: [u8],pass: u64,@ptr mut out: [u8],len: u64) -> i32 = "bip39_mnemonic_to_seed512"
+    fn master(@ptr seed: [u8],len: u64,ver: u32,flags: u32,mut out: u64) -> i32 = "bip32_key_from_seed_alloc"
+    fn path(key: u64,@ptr levels: [u32],count: u64,flags: u32,mut out: u64) -> i32 = "bip32_key_from_parent_path_alloc"
+    fn serialize(key: u64,flags: u32,@ptr mut out: [u8],len: u64) -> i32 = "bip32_key_serialize"
+    fn free(key: u64) -> i32 = "bip32_key_free"
+    fn context(lib: u64,@ptr name: [u8],prop: u64) -> u64 = "EVP_PKEY_CTX_new_from_name"
+    fn release(ctx: u64) = "EVP_PKEY_CTX_free"
+    fn import_init(ctx: u64) -> i32 = "EVP_PKEY_fromdata_init"
+    fn import_key(ctx: u64,mut key: u64,select: i32,params: u64) -> i32 = "EVP_PKEY_fromdata"
+    fn drop_key(k: u64) = "EVP_PKEY_free"
+    fn public_bytes(k: u64,@ptr name: [u8],@ptr mut dst: [u8],n: u64,mut written: u64) -> i32 = "EVP_PKEY_get_octet_string_param"
+}
+
+fn pq_public(root: [u8],label: str,mut out: [u8]) -> bool needs { Account,Derive,Legacy } {
+    // Experimental fixture labels. No production recovery parameters.
+    let seed = [0u8;32]
+    defer { Legacy.clear(mut seed[0..32],32) }
+    if hkdf(root,"torus/w0/fixture",label,mut seed[0..32]) != 0 { return false }
+    let ctx = Account.context(0,"ML-DSA-44\x00",0)
+    if ctx == 0 { return false }
+    defer { Account.release(ctx) }
+    let b = Derive.builder()
+    if b == 0 { return false }
+    defer { Derive.discard(b) }
+    if Derive.data(b,"seed\x00",seed[0..32],32) != 1 { return false }
+    let p = Derive.params(b)
+    if p == 0 { return false }
+    defer { Derive.clear(p) }
+    let k = 0u64
+    if Account.import_init(ctx) != 1 || Account.import_key(ctx,mut k,135,p) != 1 || k == 0 { return false }
+    defer { Account.drop_key(k) }
+    let n = 0u64
+    Account.public_bytes(k,"pub\x00",mut out,out.len,mut n) == 1 && n == 1312
+}
+
+fn persona(master: u64,id: u32,mut dest: [u8]) -> bool needs { Account,Legacy } {
+    let path: [u32;5] = [2147483692,2147484885,2147483648u32+id,0,0]
+    let child = 0u64
+    if Account.path(master,path[0..5],5,0,mut child) != 0 || child == 0 { return false }
+    defer { let _ = Account.free(child) }
+    let xpub = [0u8;78]
+    defer { Legacy.clear(mut xpub[0..78],78) }
+    if Account.serialize(child,1,mut xpub[0..78],78) != 0 || (xpub[45] != 2 && xpub[45] != 3) { return false }
+    for i in 0..32 { dest[i] = xpub[46+i] }
+    true
+}
+
+fn recovered(phrase: str,g: u64,h: u64,sha: u64,mut keys: [u8]) -> u8 needs { Account,Win,Auth,Legacy,Derive,std.Unsafe } {
+    let words = "$phrase\x00"
+    if Account.valid(0,words) != 0 { return 131 }
+    let seed = [0u8;64]
+    defer { Legacy.clear(mut seed[0..64],64) }
+    if Account.seed(words,0,mut seed[0..64],64) != 0 { return 132 }
+    let master = 0u64
+    if Account.master(seed[0..64],64,76066276,0,mut master) != 0 || master == 0 { return 133 }
+    defer { let _ = Account.free(master) }
+    if !persona(master,0,mut keys[0..32]) || !persona(master,1,mut keys[32..64]) { return 134 }
+    let pq = [0u8;1312]
+    if !pq_public(seed[0..64],"private/ml-dsa-44",mut pq[0..1312]) || !digest(h,pq[0..1312],mut keys[64..96]) { return 135 }
+    if !pq_public(seed[0..64],"public/ml-dsa-44",mut pq[0..1312]) || !digest(h,pq[0..1312],mut keys[96..128]) { return 136 }
+    let memory = [0u8;32]
+    defer { Legacy.clear(mut memory[0..32],32) }
+    if Auth.hash(sha,0,0,phrase,phrase.len().to_u32(),mut seed[0..64],64) != 0 { return 137 }
+    if !fingerprint(g,h,seed[0..48],mut keys[128..160],mut memory[0..32]) { return 138 }
+    0
+}
+
+fn same_public(a: [u8],b: [u8]) -> bool {
+    for i in 0..32 { if a[i] != b[i] { return false } }
+    true
+}
+
+fn accounts() -> u8 needs { Account,Auth,Win,Legacy,Derive,Sign,std.Unsafe } {
+    if !isolated() { return 90 }
+    if Account.init(0) != 0 { return 139 }
+    defer { let _ = Account.cleanup(0) }
+    let entropy = [0u8;32]
+    defer { Legacy.clear(mut entropy[0..32],32) }
+    if Sign.random(0,mut entropy[0..32],32,2) != 0 || Account.randomize(entropy[0..32],32) != 0 { return 140 }
+    Legacy.init()
+    defer { Legacy.finish() }
+    let g = Legacy.generator("Dilithium3\x00")
+    if g == 0 { return 141 }
+    defer { Legacy.free(g) }
+    let h = 0u64
+    let sha = 0u64
+    let n = std.sys.utf8_to_utf16_nul("SHA256")
+    let m = std.sys.utf8_to_utf16_nul("SHA512")
+    if Auth.provider(mut h,n.view_of(),0,0) != 0 { return 142 }
+    defer { let _ = Auth.release(h,0) }
+    if Auth.provider(mut sha,m.view_of(),0,0) != 0 { return 143 }
+    defer { let _ = Auth.release(sha,0) }
+    let a = [0u8;160]
+    let b = [0u8;160]
+    let c = [0u8;160]
+    let words = "leader monkey parrot ring guide accident before fence cannon height naive bean"
+    let other = "what bleak badge arrange retreat wolf trade produce cricket blur garlic valid proud rude strong choose busy staff weather area salt hollow arm fade"
+    let first = recovered(words,g,h,sha,mut a[0..160])
+    if first != 0 { return first }
+    let second = recovered(other,g,h,sha,mut b[0..160])
+    if second != 0 { return second }
+    let again = recovered(words,g,h,sha,mut c[0..160])
+    if again != 0 { return again }
+    let x: [u8;32] = [23,22,44,146,29,196,210,81,143,154,16,29,179,54,149,223,26,251,86,171,130,245,255,62,93,166,238,195,202,92,217,23]
+    let y: [u8;32] = [212,27,34,137,149,73,225,243,211,53,163,16,2,207,211,130,23,64,6,225,102,211,230,88,227,165,238,205,182,70,53,115]
+    if !same_public(a[0..32],x[0..32]) || !same_public(b[0..32],y[0..32]) { return 144 }
+    for i in 0..5 {
+        let j = 32*i
+        if !same_public(a[j..j+32],c[j..j+32]) || same_public(a[j..j+32],b[j..j+32]) { return 145 }
+        for k in 0..i {
+            if same_public(a[j..j+32],a[32*k..32*k+32]) || same_public(b[j..j+32],b[32*k..32*k+32]) { return 146 }
+        }
+    }
+    if recovered("abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon",g,h,sha,mut c[0..160]) != 131 { return 147 }
+    0
+}

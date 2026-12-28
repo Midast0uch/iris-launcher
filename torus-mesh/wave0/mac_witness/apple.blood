@@ -1,0 +1,208 @@
+namespace mac_witness
+
+// CT-50 only, macOS arm64. Key custody here supplies no rollback evidence.
+// Item access requires a signed process with a Data Protection Keychain group.
+extern service Apple {
+    fn symbol(handle: u64,name: std.ffi.CStr) -> u64 = "dlsym"
+    fn release(obj: u64) = "CFRelease"
+    fn dictionary(alloc: u64,@ptr keys: [u64],@ptr values: [u64],n: u64,k: u64,v: u64) -> u64 = "CFDictionaryCreate"
+    fn number(alloc: u64,kind: u64,@ptr value: [i32]) -> u64 = "CFNumberCreate"
+    fn data(alloc: u64,@ptr bytes: [u8],n: u64) -> u64 = "CFDataCreate"
+    fn size(obj: u64) -> u64 = "CFDataGetLength"
+    fn bytes(obj: u64) -> u64 = "CFDataGetBytePtr"
+    fn type_id(obj: u64) -> u64 = "CFGetTypeID"
+    fn key_type() -> u64 = "SecKeyGetTypeID"
+    fn rng(source: u64,n: u64,@ptr mut bytes: [u8]) -> i32 = "SecRandomCopyBytes"
+    fn hash(@ptr src: [u8],n: u32,@ptr mut out: [u8]) -> u64 = "CC_SHA256"
+    fn access(alloc: u64,protection: u64,flags: u64,error: u64) -> u64 = "SecAccessControlCreateWithFlags"
+    fn find(query: u64,mut key: u64) -> i32 = "SecItemCopyMatching"
+    fn remove(query: u64) -> i32 = "SecItemDelete"
+    fn generate(attrs: u64,error: u64) -> u64 = "SecKeyCreateRandomKey"
+    fn public_part(key: u64) -> u64 = "SecKeyCopyPublicKey"
+    fn public_bytes(key: u64,error: u64) -> u64 = "SecKeyCopyExternalRepresentation"
+    fn import_public(data: u64,attrs: u64,error: u64) -> u64 = "SecKeyCreateWithData"
+    fn signature(key: u64,algorithm: u64,digest: u64,error: u64) -> u64 = "SecKeyCreateSignature"
+    fn check(key: u64,algorithm: u64,digest: u64,sig: u64,error: u64) -> u8 = "SecKeyVerifySignature"
+}
+
+// Darwin RTLD_DEFAULT. The exported CF object globals hold pointers.
+// The dictionary callback globals are structs and use their own addresses.
+fn apple_constant(name: std.ffi.CStr) -> u64 needs { Apple,std.Unsafe } {
+    let p = Apple.symbol(0xfffffffffffffffeu64,name)
+    if p == 0 { return 0 }
+    std.ffi.Ptr.from_raw<u64>(p).read()
+}
+
+fn apple_dict(keys: [u64],values: [u64]) -> u64 needs { Apple } {
+    if keys.len == 0 || keys.len != values.len { return 0 }
+    for i in 0..keys.len {
+        if keys[i] == 0 || values[i] == 0 { return 0 }
+    }
+    let k = Apple.symbol(0xfffffffffffffffeu64,c"kCFTypeDictionaryKeyCallBacks")
+    let v = Apple.symbol(0xfffffffffffffffeu64,c"kCFTypeDictionaryValueCallBacks")
+    if k == 0 || v == 0 { return 0 }
+    Apple.dictionary(0,keys,values,keys.len,k,v)
+}
+
+pub fn random(mut out: [u8]) -> bool needs { Apple } {
+    out.len != 0 && Apple.rng(0,out.len,mut out) == 0
+}
+
+pub fn sha256(data: [u8],mut out: [u8]) -> bool needs { Apple } {
+    out.len == 32 && data.len <= 4294967295 && Apple.hash(data,data.len.to_u32(),mut out) != 0
+}
+
+fn apple_copy(obj: u64,mut out: [u8]) -> bool needs { Apple,std.Unsafe } {
+    if obj == 0 || Apple.size(obj) != out.len { return false }
+    let p = Apple.bytes(obj)
+    if p == 0 { return false }
+    for i in 0..out.len { out[i] = std.ffi.Ptr.from_raw<u8>(p+i).read() }
+    true
+}
+
+// Only the public half is exported. X9.63 P-256 is 04 || X || Y.
+fn apple_pin(key: u64,mut pin: [u8]) -> bool needs { Apple,std.Unsafe } {
+    if key == 0 || pin.len != 65 { return false }
+    let public_key = Apple.public_part(key)
+    if public_key == 0 { return false }
+    defer Apple.release(public_key)
+    let point = Apple.public_bytes(public_key,0)
+    if point == 0 { return false }
+    defer Apple.release(point)
+    apple_copy(point,mut pin) && pin[0] == 4
+}
+
+fn apple_lookup(tag_data: u64,mut key: u64) -> i32 needs { Apple,std.Unsafe } {
+    let yes = apple_constant(c"kCFBooleanTrue")
+    let query = apple_dict(
+        [apple_constant(c"kSecClass"),apple_constant(c"kSecAttrKeyClass"),apple_constant(c"kSecAttrKeyType"),apple_constant(c"kSecAttrTokenID"),apple_constant(c"kSecAttrApplicationTag"),apple_constant(c"kSecUseDataProtectionKeychain"),apple_constant(c"kSecAttrSynchronizable"),apple_constant(c"kSecReturnRef")],
+        [apple_constant(c"kSecClassKey"),apple_constant(c"kSecAttrKeyClassPrivate"),apple_constant(c"kSecAttrKeyTypeECSECPrimeRandom"),apple_constant(c"kSecAttrTokenIDSecureEnclave"),tag_data,yes,apple_constant(c"kCFBooleanFalse"),yes])
+    if query == 0 { return -1 }
+    defer Apple.release(query)
+    Apple.find(query,mut key)
+}
+
+fn apple_reopen(tag_data: u64,pin: [u8]) -> u64 needs { Apple,std.Unsafe } {
+    let key = 0u64
+    if pin.len != 65 || apple_lookup(tag_data,mut key) != 0 || key == 0 { return 0 }
+    let actual = [0u8;65]
+    if Apple.type_id(key) == Apple.key_type() && apple_pin(key,mut actual[0..65]) {
+        let same = true
+        for i in 0..65 { if pin[i] != actual[i] { same = false } }
+        if same { return key }
+    }
+    Apple.release(key)
+    0
+}
+
+// Data Protection Keychain uses kSecValueRef to select the exact key.
+// The legacy macOS kSecMatchItemList cannot target this store.
+fn apple_remove(tag_data: u64,key: u64) -> bool needs { Apple,std.Unsafe } {
+    let query = apple_dict(
+        [apple_constant(c"kSecClass"),apple_constant(c"kSecUseDataProtectionKeychain"),apple_constant(c"kSecAttrApplicationTag"),apple_constant(c"kSecValueRef")],
+        [apple_constant(c"kSecClassKey"),apple_constant(c"kCFBooleanTrue"),tag_data,key])
+    if query == 0 { return false }
+    defer Apple.release(query)
+    Apple.remove(query) == 0
+}
+
+pub fn dispose(tag: [u8],pin: [u8]) -> bool needs { Apple,std.Unsafe } {
+    if tag.len != 32 { return false }
+    let id = Apple.data(0,tag,32)
+    if id == 0 { return false }
+    defer Apple.release(id)
+    let key = apple_reopen(id,pin)
+    if key == 0 { return false }
+    defer Apple.release(key)
+    if !apple_remove(id,key) { return false }
+    let other = 0u64
+    let status = apple_lookup(id,mut other)
+    if other != 0 { Apple.release(other); return false }
+    status == -25300
+}
+
+pub fn enroll(tag: [u8],mut pin: [u8]) -> bool needs { Apple,std.Unsafe } {
+    if tag.len != 32 || pin.len != 65 { return false }
+    let id = Apple.data(0,tag,32)
+    if id == 0 { return false }
+    defer Apple.release(id)
+    let prior = 0u64
+    let status = apple_lookup(id,mut prior)
+    if prior != 0 { Apple.release(prior); return false }
+    // Fail closed on lock, entitlement failure and every error except errSecItemNotFound.
+    if status != -25300 { return false }
+    let protection = apple_constant(c"kSecAttrAccessibleWhenUnlockedThisDeviceOnly")
+    if protection == 0 { return false }
+    let acl = Apple.access(0,protection,1073741824,0)
+    if acl == 0 { return false }
+    defer Apple.release(acl)
+    let yes = apple_constant(c"kCFBooleanTrue")
+    let private_attrs = apple_dict(
+        [apple_constant(c"kSecAttrIsPermanent"),apple_constant(c"kSecAttrApplicationTag"),apple_constant(c"kSecAttrAccessControl"),apple_constant(c"kSecAttrSynchronizable")],
+        [yes,id,acl,apple_constant(c"kCFBooleanFalse")])
+    if private_attrs == 0 { return false }
+    defer Apple.release(private_attrs)
+    let bits = Apple.number(0,3,[256i32])
+    if bits == 0 { return false }
+    defer Apple.release(bits)
+    let attrs = apple_dict(
+        [apple_constant(c"kSecAttrKeyType"),apple_constant(c"kSecAttrKeySizeInBits"),apple_constant(c"kSecAttrTokenID"),apple_constant(c"kSecPrivateKeyAttrs"),apple_constant(c"kSecUseDataProtectionKeychain")],
+        [apple_constant(c"kSecAttrKeyTypeECSECPrimeRandom"),bits,apple_constant(c"kSecAttrTokenIDSecureEnclave"),private_attrs,yes])
+    if attrs == 0 { return false }
+    defer Apple.release(attrs)
+    let key = Apple.generate(attrs,0)
+    if key == 0 { return false }
+    defer Apple.release(key)
+    if apple_pin(key,mut pin) {
+        let reopened = apple_reopen(id,pin)
+        if reopened != 0 { Apple.release(reopened); return true }
+    }
+    // No fallback or tag-only delete on failed enrollment.
+    let _ = apple_remove(id,key)
+    false
+}
+
+pub fn verify(pin: [u8],digest: [u8],sig: [u8]) -> bool needs { Apple,std.Unsafe } {
+    if pin.len != 65 || pin[0] != 4 || digest.len != 32 || sig.len < 8 || sig.len > 72 { return false }
+    let attrs = apple_dict(
+        [apple_constant(c"kSecAttrKeyType"),apple_constant(c"kSecAttrKeyClass")],
+        [apple_constant(c"kSecAttrKeyTypeECSECPrimeRandom"),apple_constant(c"kSecAttrKeyClassPublic")])
+    if attrs == 0 { return false }
+    defer Apple.release(attrs)
+    let point = Apple.data(0,pin,65)
+    if point == 0 { return false }
+    defer Apple.release(point)
+    let public_key = Apple.import_public(point,attrs,0)
+    if public_key == 0 { return false }
+    defer Apple.release(public_key)
+    let hash = Apple.data(0,digest,32)
+    if hash == 0 { return false }
+    defer Apple.release(hash)
+    let der = Apple.data(0,sig,sig.len)
+    if der == 0 { return false }
+    defer Apple.release(der)
+    let alg = apple_constant(c"kSecKeyAlgorithmECDSASignatureDigestX962SHA256")
+    alg != 0 && Apple.check(public_key,alg,hash,der,0) == 1
+}
+
+pub fn sign(tag: [u8],pin: [u8],digest: [u8],mut sig: [u8]) -> u64 needs { Apple,std.Unsafe } {
+    if tag.len != 32 || digest.len != 32 || sig.len < 72 { return 0 }
+    let id = Apple.data(0,tag,32)
+    if id == 0 { return 0 }
+    defer Apple.release(id)
+    let key = apple_reopen(id,pin)
+    if key == 0 { return 0 }
+    defer Apple.release(key)
+    let hash = Apple.data(0,digest,32)
+    if hash == 0 { return 0 }
+    defer Apple.release(hash)
+    let alg = apple_constant(c"kSecKeyAlgorithmECDSASignatureDigestX962SHA256")
+    if alg == 0 { return 0 }
+    let der = Apple.signature(key,alg,hash,0)
+    if der == 0 { return 0 }
+    defer Apple.release(der)
+    let n = Apple.size(der)
+    if n < 8 || n > 72 || !apple_copy(der,mut sig[0..n]) { return 0 }
+    if !verify(pin,digest,sig[0..n]) { return 0 }
+    n
+}

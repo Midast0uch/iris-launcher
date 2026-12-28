@@ -1,0 +1,342 @@
+namespace wirecheck
+
+// CT-33 only. Fixed local peer, disposable Basic identities, no Vault calls.
+// Request and response share an 8192-byte scratch space. No payload logging.
+fn number(p: u64,value: u64) -> u64 needs { std.Unsafe } {
+    let at = p
+    let v = value
+    while v >= 128 {
+        put(at,((v & 127) | 128).to_u8())
+        at = at+1
+        v = v >> 7
+    }
+    put(at,v.to_u8())
+    at+1
+}
+
+fn octets(p: u64,key: u8,src: u64,n: u64) -> u64 needs { std.Unsafe } {
+    assert n > 0 && n <= 4000
+    put(p,key)
+    let at = number(p+1,n)
+    for i in 0..n { put(at+i,byte(src+i)) }
+    at+n
+}
+
+fn call_peer(p: u64,method: u8,end: u64) -> u64 needs { Api,std.Unsafe } {
+    assert end >= p && end-p <= 8187
+    let n = end-p
+    put(p-5,method)
+    put(p-4,0)
+    put(p-3,0)
+    put(p-2,(n >> 8).to_u8())
+    put(p-1,(n & 255).to_u8())
+    if !pipe_exact(true,p-5,n+5) || !pipe_exact(false,p-4,4) { return 0 }
+    let size = be(p-4,4)
+    if size == 0 { return p }
+    if size > 8192 || !pipe_exact(false,p,size) { return 0 }
+    p+size
+}
+
+// Parse a bounded uint32. The cursor advances only on success.
+fn take_number(mut pos: u64,end: u64) -> u64 needs { std.Unsafe } {
+    let v = 0u64
+    for i in 0..5 {
+        if pos+i >= end { return 4294967296 }
+        let b = byte(pos+i).to_u64()
+        if i == 4 && b > 15 { return 4294967296 }
+        v = v | ((b & 127) << (7*i))
+        if b < 128 { pos = pos+i+1; return v }
+    }
+    4294967296
+}
+
+// Pinned proto emits the optional numeric handle first, then a byte field.
+// Drop the disposable provider's unused private test fields immediately.
+fn unpack(p: u64,end: u64,key: u8) -> u64 needs { std.Unsafe } {
+    if end <= p { return 0 }
+    let at = p
+    let id = 0u64
+    if byte(at) == 8 {
+        at = at+1
+        id = take_number(mut at,end)
+        if id > 4294967295 { return 0 }
+    }
+    if at >= end || byte(at) != key { return 0 }
+    at = at+1
+    let n = take_number(mut at,end)
+    if n == 0 || n > 4000 || at+n > end { return 0 }
+    for i in at+n..end { put(i,0) }
+    write(p-32,id)
+    write(p-24,n)
+    at
+}
+
+fn fixture_package(p: u64,id: u64,s: u64) -> u64 needs { Api,std.Unsafe } {
+    let identity = Api.client_bytes(who(id,s),s)
+    defer { dispose(move identity) }
+    if status_code(s) != 0 || identity.len <= 4 { return 0 }
+    put(p,8)
+    put(p+1,1)
+    let end = octets(p+2,18,identity.data+4,identity.len-4)
+    let kp = unpack(p,call_peer(p,2,end),18)
+    if kp == 0 || read(p-24) < 8 || be(kp,4) != 65541 { return 0 }
+    kp
+}
+
+fn vec_copy(src: u64,n: u64,s: u64) -> Buffer needs { Api,std.Unsafe } {
+    assert n > 0 && n <= 4000
+    let b = Api.buf(n+4,s)
+    assert status_code(s) == 0 && b.len == n+4
+    put(b.data,0)
+    put(b.data+1,0)
+    put(b.data+2,(n >> 8).to_u8())
+    put(b.data+3,(n & 255).to_u8())
+    for i in 0..n { put(b.data+4+i,byte(src+i)) }
+    b
+}
+
+fn reject_signed(core: u64,h: u64,msg: u64,n: u64) -> u8 needs { Api,Reply,std.Unsafe } {
+    let s = h+16
+    let tx = start_tx(core,h)
+    let outcome = data_result(Api.unseal(Api.ctx(tx,s),room(h),vec_copy(msg,n,s)),h)
+    defer { dispose(move outcome) }
+    let ok = status_code(s) == 0 && outcome.len > 12 && be(outcome.data,4) == 1 && be(outcome.data+4,4) == 1 && be(outcome.data+8,4) == 4
+    // A provider error or rejection is not evidence of a queued proposal.
+    if close_tx(h,true) != 5 { return 1 }
+    if !ok { return 2 }
+    let check = start_tx(core,h)
+    let same = at_epoch(check,h,1) && pair_roster(check,h,2) && eq_bytes(h+400,h+496,43) && eq_bytes(h+448,h+544,43)
+    if close_tx(h,false) != 0 || !same || !history_off(core,h) { return 3 }
+    0
+}
+
+fn add_capability(start: u64) -> u64 needs { std.Unsafe } {
+    let end = start
+    let description: [u8] = "\x0a\x16groupContextExtensions\x32\x09\x08\x03\x12\x05\x00\x00\x02\x00\x01"
+    put(end,26)
+    end = number(end+1,description.len)
+    for i in 0..description.len { put(end+i,description[i]) }
+    end = end+description.len
+    end
+}
+
+// Compare the fixture sender's GroupInfo with what the recipient can see.
+// This source observation does not authorize a Welcome.
+fn context_case(p: u64,h: u64,state: u64,extension: bool) -> bool needs { Api,std.Unsafe } {
+    put(p,8)
+    let g = unpack(p,call_peer(p,11,number(p+1,state)),10)
+    if g == 0 || read(p-24) < 125 || be(g,4) != 65540 || be(g+4,4) != 65537 { return false }
+    if byte(g+8) != 32 || !eq_bytes(g+9,h+324,32) || be(g+41,8) != 1 || byte(g+49) != 32 || byte(g+82) != 32 { return false }
+    if extension { return field_matches(g+115,9,"\x08\x00\x03\x05\x00\x00\x02\x00\x01") }
+    byte(g+115) == 0
+}
+
+// Distinguish a path-only commit from one changing RequiredCapabilities.
+// These checks describe the exact public fixtures, never verify signatures.
+// Only Wire authenticates the message. Both transactions are disposable.
+fn inline_case(core: u64,h: u64,state: u64,extension: bool) -> u8 needs { Api,Reply,std.Unsafe } {
+    let p = h+1024
+    let s = h+16
+    let code = if extension { 210u8 } else { 190u8 }
+    put(p,8)
+    let end = number(p+1,state)
+    if extension { end = add_capability(end) }
+    let reply = call_peer(p,9,end)
+    let msg = unpack(p,reply,10)
+    let n = read(p-24)
+    if msg == 0 || n < 75 || msg+n != reply { return code+1 }
+    if be(msg,4) != 65537 || byte(msg+4) != 32 || !eq_bytes(msg+5,h+324,32) || be(msg+37,8) != 1 { return code+2 }
+    if byte(msg+45) != 1 || be(msg+46,4) != 0 || byte(msg+50) != 0 || byte(msg+51) != 3 { return code+3 }
+    if extension {
+        if !field_matches(msg+52,13,"\x0c\x01\x00\x07\x08\x00\x03\x05\x00\x00\x02\x00\x01") { return code+4 }
+    } else if byte(msg+52) != 0 || byte(msg+53) != 1 { return code+5 }
+    let tx = start_tx(core,h)
+    let event = data_result(Api.unseal(Api.ctx(tx,s),room(h),vec_copy(msg,n,s)),h)
+    defer { dispose(move event) }
+    let valid = status_code(s) == 0 && event.len == 78 && be(event.data,4) == 1 && be(event.data+4,4) == 1 && be(event.data+8,4) == 2 && byte(event.data+12) == 1
+    let same = false
+    if valid {
+        let signer = thumb(event.data+13,event.len-13,2,s)
+        same = signer != 0 && eq_bytes(signer,h+544,43) && at_epoch(tx,h,2) && pair_roster(tx,h,2) && eq_bytes(h+400,h+496,43) && eq_bytes(h+448,h+544,43)
+    }
+    if close_tx(h,true) != 5 { return code+6 }
+    if !valid { return code+7 }
+    if !same { return code+8 }
+    let check = start_tx(core,h)
+    let restored = at_epoch(check,h,1) && pair_roster(check,h,2) && eq_bytes(h+400,h+496,43) && eq_bytes(h+448,h+544,43)
+    if close_tx(h,false) != 0 || !restored || !history_off(core,h) { return code+9 }
+    0
+}
+
+fn probe_admission(core: u64,h: u64,mode: u64) -> u8 needs { Api,Reply,std.Unsafe } {
+    let p = h+1024
+    let s = h+16
+    let suites = unpack(p,call_peer(p,1,p),10)
+    if suites == 0 { return 101 }
+    let supported = false
+    let cursor = suites
+    while cursor < suites+read(p-24) {
+        let suite = take_number(mut cursor,suites+read(p-24))
+        if suite > 65535 { return 102 }
+        if suite == 1 { supported = true }
+    }
+    if !supported { return 103 }
+    let identity = Api.client_bytes(who(2,s),s)
+    defer { dispose(move identity) }
+    if status_code(s) != 0 || identity.len <= 4 { return 104 }
+    let head = octets(p,10,h+324,32)
+    put(head,16)
+    put(head+1,1)
+    let created = call_peer(p,8,octets(head+2,34,identity.data+4,identity.len-4))
+    if created < p { return 105 }
+    let state = 0u64
+    if created > p {
+        if byte(p) != 8 { return 106 }
+        let next = p+1
+        state = take_number(mut next,created)
+        if next != created || state > 4294967295 { return 107 }
+    }
+    let ctx = start_tx(core,h)
+    let r = if mode == 0 { setup(ctx,h,1) } else { read(h+640) }
+    if mode < 4 && r != 0 { write(h+640,Api.ref_copy(r,s)) }
+    if r == 0 { return 108 }
+    let kp = ptr_result(Api.make_package(Api.ctx(ctx,s),r,lower("\x00")),h)
+    if status_code(s) != 0 || kp == 0 { return 109 }
+    let wire = Api.serialized(kp,s)
+    defer { dispose(move wire) }
+    if status_code(s) != 0 || wire.len <= 4 || wire.len > 3700 || close_tx(h,false) != 0 { return 110 }
+    put(wire.data,0)
+    put(wire.data+1,1)
+    put(wire.data+2,0)
+    put(wire.data+3,5)
+    let desc = p+4096
+    put(desc,10)
+    put(desc+1,3)
+    put(desc+2,97)
+    put(desc+3,100)
+    put(desc+4,100)
+    let tail = octets(desc+5,18,wire.data,wire.len)
+    put(p,8)
+    let request = octets(number(p+1,state),26,desc,tail-desc)
+    if mode == 4 { request = add_capability(request) }
+    let end = call_peer(p,9,request)
+    if end <= p || byte(p) != 10 { return 111 }
+    let index = p+1
+    let count = take_number(mut index,end)
+    if count < 32 || index+count >= end { return 112 }
+    index = index+count
+    if byte(index) != 18 { return 113 }
+    index = index+1
+    let size_w = take_number(mut index,end)
+    let welcome = index
+    if size_w < 4 || size_w > 4000 || index+size_w != end || be(welcome,4) != 65539 { return 113 }
+    let w = Api.welcome_from(vec_copy(welcome,size_w,s),s)
+    if status_code(s) != 0 || w == 0 { return 114 }
+    if mode >= 3 && !context_case(p,h,state,mode == 4) { return 120+mode.to_u8() }
+    let change = start_tx(core,h)
+    let joined = ptr_result(Api.join_group(Api.ctx(change,s),w),h)
+    if status_code(s) != 0 || joined == 0 { return 115 }
+    let name = Api.id_bytes(joined,s)
+    defer { dispose(move name) }
+    if status_code(s) != 0 || name.len != 36 || !eq_bytes(name.data,h+320,36) { return 116 }
+    if !pair_roster(change,h,2) || !at_epoch(change,h,1) { return 117 }
+    if mode >= 3 {
+        if close_tx(h,true) != 5 || !absent(core,h) { return 125 }
+        return 0
+    }
+    for i in 0..43 {
+        put(h+496+i,byte(h+400+i))
+        put(h+544+i,byte(h+448+i))
+    }
+    if close_tx(h,false) != 0 || !history_off(core,h) { return 118 }
+    if mode != 0 { return inline_case(core,h,state,mode == 2) }
+    for method in [6u8,5u8,7u8,3u8] {
+        let code = method*10+100
+        let at = p
+        if method == 3 {
+            put(p,8)
+            let group = unpack(p,call_peer(p,11,number(p+1,state)),10)
+            if group == 0 { return 131 }
+            let size = read(p-24)
+            let info = copy_buf(group,size,s)
+            at = octets(p,10,info.data,size)
+            dispose(move info)
+        } else {
+            put(p,8)
+            at = number(p+1,state)
+        }
+        if method == 5 || method == 3 {
+            let id = Api.client_bytes(who(if method == 5 { 1 } else { 4 },s),s)
+            if status_code(s) != 0 || id.len <= 4 { return code+3 }
+            at = octets(at,18,id.data+4,id.len-4)
+            dispose(move id)
+        }
+        if method == 7 {
+            let add = fixture_package(p,3,s)
+            if add == 0 { return 173 }
+            let size = read(p-24)
+            let copy = copy_buf(add,size,s)
+            put(p,8)
+            at = octets(number(p+1,state),18,copy.data,size)
+            dispose(move copy)
+        }
+        let reply = call_peer(p,method,at)
+        let proposal = unpack(p,reply,if method == 3 { 18 } else { 10 })
+        if proposal == 0 { return code+4 }
+        let outcome = reject_signed(core,h,proposal,read(p-24))
+        if outcome != 0 { return code+4+outcome }
+    }
+    0
+}
+
+fn admit() -> u8 needs { Api,Reply,std.Unsafe } {
+    let base = Api.alloc(64,9216)
+    if base == 0 { return 65 }
+    defer { let _ = Api.release(base) }
+    write(base+256,Api.drop_command_ptr().raw())
+    write(base+264,Api.clone_slot_ptr().raw())
+    write(base+272,Api.begin_ptr().raw())
+    Api.install(base+256)
+    let table = Api.alloc(64,32)
+    if table == 0 { return 65 }
+    defer { let _ = Api.release(table) }
+    write(table,Api.release_ptr().raw())
+    write(table+8,Api.clone_slot_ptr().raw())
+    write(table+16,Api.bundle_ptr().raw())
+    write(table+24,Api.history_ptr().raw())
+    Api.transport(table)
+    let ver = Api.version(base+16)
+    let pinned = status_code(base+16) == 0 && matches(ver,"11.0.0")
+    dispose(move ver)
+    if !pinned { return 66 }
+    let h = base
+    for offset in [0u64,160u64,176u64,184u64,192u64] {
+        let e = Api.event(0,0,0,0)
+        if e == 0 { return 67 }
+        write(h+offset,e)
+    }
+    put(h+323,32)
+    if Api.random(0,h+324,32,2) != 0 { return 68 }
+    let db = ptr_result(Api.memory(),h)
+    if status_code(h+16) != 0 || db == 0 { return 69 }
+    let core = Api.core(db,h+16)
+    if status_code(h+16) != 0 || core == 0 { return 70 }
+    let result = 0u8
+    for mode in 0..5 {
+        if result == 0 {
+            put(h+324,mode.to_u8())
+            result = probe_admission(core,h,mode)
+        }
+    }
+    put(h+608,0)
+    let ack = pipe_exact(true,h+608,1) && pipe_exact(false,h+608,1)
+    if result == 0 && (!ack || byte(h+608) != 25) { return 72 }
+    for i in 1024..9216 { put(h+i,0) }
+    Api.free_core(core,h+16)
+    if result != 0 { return result }
+    if status_code(h+16) != 0 || read(h+136) != 1 { return 71 }
+    for offset in [0u64,160u64,176u64,184u64,192u64] {
+        if Api.close(read(h+offset)) == 0 { return 73 }
+    }
+    0
+}

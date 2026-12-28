@@ -1,0 +1,22 @@
+# Local build state and trial inputs
+.blood/
+vendor/
+target/
+state/
+build/
+dist/
+*.exe
+*.pdb
+*.dll
+*.lib
+*.obj
+*.jar
+*.zip
+*.bin
+*.tmp
+*.db*
+*.sqlite*
+*.fixture
+*.key
+*.pem
+.env*

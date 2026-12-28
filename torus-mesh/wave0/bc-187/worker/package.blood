@@ -1,0 +1,9 @@
+Package {
+    name: "bcstage"
+    version: "0.1.0"
+    entry: "bcstage.main"
+    ffi: Ffi {
+        symbols: ["@indirect","K32GetProcessMemoryInfo","GetStdHandle","ReadFile","WriteFile","BCryptGenRandom","LocalAlloc","LocalFree","CloseHandle","GetCurrentProcess","OpenProcessToken","GetTokenInformation","SetDefaultDllDirectories","AddDllDirectory","LoadLibraryExW","GetProcAddress"]
+        windows: Link { libs: ["kernel32","advapi32","bcrypt"] }
+    }
+}

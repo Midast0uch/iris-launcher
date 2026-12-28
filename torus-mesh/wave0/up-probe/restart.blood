@@ -1,0 +1,301 @@
+namespace wirecheck
+
+// CT-38 storage feasibility only. This is a disposable same-user DPAPI
+// experiment. No real Vault, authorization, account or service access.
+// Refuse an existing fixture at creation. On reopen never replace missing data.
+fn boxed(a: u64,p: u64,size: u64) needs { std.Unsafe } {
+    write(a,size)
+    write(a+8,p)
+}
+
+fn load_frame(file: u64,frame: u64,tmp: u64) -> u8 needs { Api,std.Unsafe } {
+    let n = 0u32
+    if Api.pipe_read(file,tmp+128,4096,mut n,0) == 0 || n < 32 || n >= 4096 { return 174 }
+    boxed(tmp,tmp+128,n.to_u64())
+    if Api.unprotect(tmp,0,0,0,0,1,tmp+16) == 0 { return 175 }
+    let count = read(tmp+16) & 4294967295
+    let ptr = read(tmp+24)
+    if ptr == 0 { return 176 }
+    defer {
+        for i in 0..count { put(ptr+i,0) }
+        let _ = Api.release(ptr)
+    }
+    if count != 196 { return 177 }
+    for i in 0..196 { put(frame+i,byte(ptr+i)) }
+    0
+}
+
+fn save_frame(file: u64,frame: u64,tmp: u64) -> u8 needs { Api,std.Unsafe } {
+    boxed(tmp,frame,196)
+    if Api.protect(tmp,0,0,0,0,1,tmp+16) == 0 {
+        let err = Api.last_error()
+        if err == 5 { return 179 }
+        return 178
+    }
+    let count = read(tmp+16) & 4294967295
+    let ptr = read(tmp+24)
+    if ptr == 0 { return 180 }
+    defer { let _ = Api.release(ptr) }
+    if count < 32 || count >= 4096 { return 181 }
+    let n = 0u32
+    if Api.pipe_write(file,ptr,count.to_u32(),mut n,0) == 0 || n.to_u64() != count || Api.flush(file) == 0 { return 182 }
+    0
+}
+
+// Marker covers the whole provider store in this single-conversation test.
+// One successful write and one refused write must survive with the first value.
+fn marker(core: u64,h: u64,p: u64,refuse: bool) -> bool needs { Api,Reply,std.Unsafe } {
+    let ctx = start_tx(core,h)
+    let s = h+16
+    Api.store(Api.ctx(ctx,s),vec_copy(p,32,s),s)
+    let ok = status_code(s) == 0
+    let status = close_tx(h,refuse || !ok)
+    ok && status == (if refuse { 5 } else { 0 })
+}
+
+fn matching(core: u64,h: u64,p: u64,extended: bool) -> bool needs { Api,Reply,std.Unsafe } {
+    let size = if extended { 64u64 } else { 32u64 }
+    let ctx = start_tx(core,h)
+    let b = data_result(Api.load_data(Api.ctx(ctx,h+16)),h)
+    defer { dispose(move b) }
+    let valid = status_code(h+16) == 0 && b.len == size+5 && byte(b.data) == 1 && be(b.data+1,4) == size && eq_bytes(b.data+5,p,32)
+    let rc = close_tx(h,!valid)
+    valid && rc == 0
+}
+
+fn restart(sponsor: bool,saving: bool,again: bool,confirm: bool) -> u8 needs { Api,Reply,std.Unsafe } {
+    let base = Api.alloc(64,640)
+    if base == 0 { return 65 }
+    defer { let _ = Api.release(base) }
+    write(base+256,Api.drop_command_ptr().raw())
+    write(base+264,Api.clone_slot_ptr().raw())
+    write(base+272,Api.begin_ptr().raw())
+    Api.install(base+256)
+    let table = Api.alloc(64,32)
+    if table == 0 { return 65 }
+    defer { let _ = Api.release(table) }
+    write(table,Api.release_ptr().raw())
+    write(table+8,Api.clone_slot_ptr().raw())
+    write(table+16,Api.bundle_ptr().raw())
+    write(table+24,Api.history_ptr().raw())
+    Api.transport(table)
+    let ver = Api.version(base+16)
+    let pinned = status_code(base+16) == 0 && matches(ver,"11.0.0")
+    dispose(move ver)
+    if !pinned { return 66 }
+
+    let h = base
+    defer {
+        for offset in [0u64,160u64,176u64,184u64,192u64] {
+            if read(h+offset) != 0 { let _ = Api.close(read(h+offset)) }
+        }
+    }
+    for offset in [0u64,160u64,176u64,184u64,192u64] {
+        let e = Api.event(0,0,0,0)
+        if e == 0 { return 67 }
+        write(h+offset,e)
+    }
+    put(h+323,32)
+    if Api.random(0,h+324,32,2) != 0 { return 68 }
+    let frame = Api.alloc(64,4608)
+    if frame == 0 { return 167 }
+    defer {
+        for i in 0..576 { write(frame+i*8,0) }
+        let _ = Api.release(frame)
+    }
+    let tmp = frame+256
+    let side = if sponsor { "a" } else { "b" }
+    let dir = "D:\\IRIS\\Torus-W0\\up-probe\\state38t$side"
+    let name = std.sys.utf8_to_utf16_nul("$dir\\session.bin")
+    let file = Api.file(name.view_of(),if saving { 1073741824 } else { 2147483648 },0,0,if saving { 1 } else { 3 },128,0)
+    if file == 18446744073709551615 { return 183 }
+    defer { let _ = Api.close(file) }
+    let role = if sponsor { 1u8 } else { 2u8 }
+    if saving {
+        if Api.random(0,frame,40,2) != 0 || Api.random(0,frame+164,32,2) != 0 { return 168 }
+        put(frame+162,38)
+        put(frame+163,role)
+    } else {
+        let rc = load_frame(file,frame,tmp)
+        if rc != 0 { return rc }
+        if byte(frame+162) != 38 || byte(frame+163) != role { return 184 }
+    }
+    let suffix = read(frame+32)
+    let path = "$dir\\group-$suffix.db"
+    let db_path = std.sys.utf8_to_utf16_nul(path)
+    let flags = Api.attributes(db_path.view_of())
+    if saving {
+        if flags != 4294967295 || Api.last_error() != 2 { return 185 }
+    } else if flags == 4294967295 || (flags & 1040) != 0 { return 186 }
+    // Both endpoints must hold their private fixture leases before either
+    // opens a store. The byte is a test barrier, never a grant or credential.
+    if !ready_pair(h,sponsor,11) { return 208 }
+    let db = open_db(path,frame,h,h+16)
+    if status_code(h+16) != 0 || db == 0 { return 170 }
+    let core = Api.core(db,h+16)
+    if status_code(h+16) != 0 || core == 0 { return 171 }
+    let rc = resume_check(core,h,frame,sponsor,saving,(again || confirm) && !sponsor)
+    if rc == 0 && !ready_pair(h,sponsor,21) { rc = 209 }
+    if rc == 0 { rc = delivery_control(core,h,sponsor,saving,again,dir,frame+164,confirm) }
+    if rc == 0 && !saving && !ready_pair(h,sponsor,31) { rc = 210 }
+    if rc == 0 && !saving { rc = fresh_exchange(core,h,sponsor) }
+    Api.free_core(core,h+16)
+    if rc != 0 { return rc }
+    if status_code(h+16) != 0 || read(h+136) != 1 { return 172 }
+    if saving { return save_frame(file,frame,tmp) }
+    0
+}
+
+fn resume_check(core: u64,h: u64,frame: u64,sponsor: bool,saving: bool,extended: bool) -> u8 needs { Api,Reply,std.Unsafe } {
+    let p = frame+164
+    if saving {
+        let rc = attempt(core,h,sponsor,3)
+        if rc != 0 { return rc }
+        for i in 0..36 { put(frame+40+i,byte(h+320+i)) }
+        for i in 0..43 {
+            put(frame+76+i,byte(h+400+i))
+            put(frame+119+i,byte(h+448+i))
+        }
+        if !marker(core,h,p,false) { return 187 }
+        put(p,byte(p)^1)
+        if !marker(core,h,p,true) { return 188 }
+        put(p,byte(p)^1)
+    }
+    put(p,byte(p)^1)
+    if matching(core,h,p,extended) { return 189 }
+    put(p,byte(p)^1)
+    if !matching(core,h,p,extended) { return 190 }
+    if saving { return 0 }
+    // Cold recovery must inspect the queued ciphertext before advancing
+    // the sender's receive window with new traffic.
+    let s = h+16
+    for i in 0..36 { put(h+320+i,byte(frame+40+i)) }
+    let id = if sponsor { 1u64 } else { 2u64 }
+    let ctx = start_tx(core,h)
+    if done(Api.init_mls(Api.ctx(ctx,s),who(id,s),h+49),h) != 0 { return 161 }
+    if !at_epoch(ctx,h,2) || !roster(ctx,h) || !eq_bytes(h+400,frame+76,43) || !eq_bytes(h+448,frame+119,43) { return 162 }
+    if close_tx(h,false) != 0 || !history_off(core,h) { return 163 }
+    0
+}
+
+fn fresh_exchange(core: u64,h: u64,sponsor: bool) -> u8 needs { Api,Reply,std.Unsafe } {
+    if sponsor {
+        put(h+363,32)
+        if Api.random(0,h+364,32,2) != 0 || !send_proof(core,h) { return 164 }
+        return verify_proof(core,h,2)
+    }
+    let received = verify_proof(core,h,1)
+    if received != 0 { return received }
+    if !send_proof(core,h) { return 165 }
+    0
+}
+
+// The sponsor sends two private application messages in order. The second
+// is processed first. Store only ciphertext, then terminate both processes.
+fn expected_delivery(core: u64,h: u64,p: u64,n: u64,duplicate: bool,tag: u8,receipt: u64) -> bool needs { Api,Reply,std.Unsafe } {
+    let ctx = start_tx(core,h)
+    let s = h+16
+    let msg = data_result(Api.unseal(Api.ctx(ctx,s),room(h),copy_buf(p,n,s)),h)
+    defer { if msg.data != 0 { dispose(move msg) } }
+    let ok = status_code(s) == 0
+    if duplicate {
+        let denied = ok && rejected(msg,1)
+        return close_tx(h,true) == 5 && denied
+    }
+    let valid = ok && msg.len >= 60 && be(msg.data,4) == 1 && be(msg.data+4,4) == 1 && be(msg.data+8,4) == 1 && be(msg.data+12,4) == 32 && byte(msg.data+16) == tag && correct_id(be(msg.data+48,8),1,s)
+    if !valid {
+        if ok && msg.len == 28 && be(msg.data,4) == 1 && be(msg.data+4,4) == 3 && be(msg.data+8,4) == 4 && be(msg.data+12,8) == 2 && be(msg.data+20,8) == 2 { put(h+624,1) }
+        let _ = close_tx(h,true)
+        return false
+    }
+    let key = thumb(msg.data+56,msg.len-56,1,s)
+    let authorized = key != 0 && eq_bytes(key,h+400,43)
+    if authorized && receipt != 0 {
+        Api.store(Api.ctx(ctx,s),vec_copy(receipt,64,s),s)
+        if status_code(s) != 0 { let _ = close_tx(h,true); return false }
+    }
+    close_tx(h,!authorized) == 0 && authorized
+}
+
+fn delivery_control(core: u64,h: u64,sponsor: bool,saving: bool,again: bool,path: str,record: u64,confirm: bool) -> u8 needs { Api,Reply,std.Unsafe } {
+    if sponsor {
+        if saving {
+            for tag in [1u8,2u8] {
+                put(h+363,32)
+                put(h+364,tag)
+                if Api.random(0,h+365,31,2) != 0 || !send_proof(core,h) { return 191 }
+            }
+        }
+        return 0
+    }
+    let name = std.sys.utf8_to_utf16_nul("$path\\inbox.bin")
+    let file = Api.file(name.view_of(),if saving { 1073741824 } else { 2147483648 },0,0,if saving { 1 } else { 3 },128,0)
+    if file == 18446744073709551615 { return 192 }
+    defer { let _ = Api.close(file) }
+    let n = 0u32
+    if saving {
+        let earlier = receive_vec(h)
+        defer { dispose(move earlier) }
+        let later = receive_vec(h)
+        defer { dispose(move later) }
+        if earlier.len > 4000 || later.len > 4000 { return 193 }
+        if Api.pipe_write(file,earlier.data,earlier.len.to_u32(),mut n,0) == 0 || n.to_u64() != earlier.len { return 194 }
+        if Api.pipe_write(file,later.data,later.len.to_u32(),mut n,0) == 0 || n.to_u64() != later.len || Api.flush(file) == 0 { return 195 }
+        if !expected_delivery(core,h,later.data,later.len,false,2,0) { return 196 }
+        return 0
+    }
+    let p = Api.alloc(64,8192)
+    if p == 0 { return 197 }
+    defer { let _ = Api.release(p) }
+    if Api.pipe_read(file,p,8192,mut n,0) == 0 || n < 80 || n > 8000 { return 198 }
+    let first = be(p,4)+4
+    if first < 40 || first+40 > n.to_u64() { return 199 }
+    let last = n.to_u64()-first
+    if be(p+first,4)+4 != last { return 200 }
+    if confirm {
+        // Alter an in-memory copy only. The original encrypted queue is read-only.
+        put(p+first-1,byte(p+first-1)^1)
+        if known_pair(core,h,p,n.to_u64(),record) { return 205 }
+        put(p+first-1,byte(p+first-1)^1)
+        if !known_pair(core,h,p,n.to_u64(),record) { return 206 }
+        return 0
+    }
+    if !receipt_digest(p,n.to_u64(),record+32) { return 207 }
+    if !expected_delivery(core,h,p+first,last,true,2,0) { return 201 }
+    if !expected_delivery(core,h,p,first,again,1,record) { return if byte(h+624) == 1 { 204 } else { 202 } }
+    if !expected_delivery(core,h,p,first,true,1,0) { return 203 }
+    0
+}
+
+// One encrypted, store-local receipt for this bounded two-record fixture.
+// The bytes include both original lengths, in order. Use Windows SHA-256.
+// No authority or general delivery status is derived from this receipt.
+fn receipt_digest(p: u64,n: u64,out: u64) -> bool needs { Api,std.Unsafe } {
+    if n > 8000 || n < 80 { return false }
+    let algorithm = std.sys.utf8_to_utf16_nul("SHA256")
+    let provider = 0u64
+    if Api.sha_open(mut provider,algorithm.view_of(),0,0) != 0 { return false }
+    defer { let _ = Api.sha_close(provider,0) }
+    let bytes = [0u8;8000]
+    for i in 0..n { bytes[i] = byte(p+i) }
+    let hash = [0u8;32]
+    if Api.sha_hash(provider,0,0,bytes[0..n],n.to_u32(),mut hash[0..32],32) != 0 { return false }
+    for i in 0..32 { put(out+i,hash[i]) }
+    true
+}
+
+fn known_pair(core: u64,h: u64,p: u64,n: u64,record: u64) -> bool needs { Api,Reply,std.Unsafe } {
+    if !receipt_digest(p,n,record+32) { return false }
+    let ctx = start_tx(core,h)
+    let b = data_result(Api.load_data(Api.ctx(ctx,h+16)),h)
+    defer { if b.data != 0 { dispose(move b) } }
+    let same = status_code(h+16) == 0 && b.len == 69 && byte(b.data) == 1 && be(b.data+1,4) == 64 && eq_bytes(b.data+5,record,64)
+    let rc = close_tx(h,!same)
+    same && rc == 0
+}
+
+fn ready_pair(h: u64,sponsor: bool,phase: u8) -> bool needs { Api,std.Unsafe } {
+    put(h+616,if sponsor { phase } else { phase+1 })
+    let expected = if sponsor { phase+1 } else { phase }
+    pipe_exact(true,h+616,1) && pipe_exact(false,h+617,1) && byte(h+617) == expected
+}

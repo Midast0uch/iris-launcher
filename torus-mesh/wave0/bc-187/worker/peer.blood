@@ -1,0 +1,327 @@
+namespace bcstage
+
+// A new pair of disposable member credentials per Welcome. Provider key objects
+// never leave this worker. Only public packages and protocol messages cross.
+fn pipe_exact(send: bool,p: u64,n: u64) -> bool needs { Native } {
+    if n == 0 || n > 8192 { return false }
+    let h = Native.std_handle(if send { -11 } else { -10 })
+    let at = 0u64
+    while at < n {
+        let got = 0u32
+        let ok = if send { Native.pipe_write(h,p+at,(n-at).to_u32(),mut got,0) } else { Native.pipe_read(h,p+at,(n-at).to_u32(),mut got,0) }
+        if ok == 0 || got == 0 || got.to_u64() > n-at { return false }
+        at = at+got.to_u64()
+    }
+    true
+}
+fn be(p: u64,n: u64) -> u64 needs { std.Unsafe } {
+    let v = 0u64
+    for i in 0..n { v = (v << 8) | byte(p+i).to_u64() }
+    v
+}
+fn number(p: u64,value: u64) -> u64 needs { std.Unsafe } {
+    let at = p
+    let v = value
+    while v >= 128 {
+        put(at,((v & 127) | 128).to_u8())
+        at = at+1
+        v = v >> 7
+    }
+    put(at,v.to_u8())
+    at+1
+}
+fn octets(p: u64,key: u8,src: u64,n: u64) -> u64 needs { std.Unsafe } {
+    assert n > 0 && n <= 4000
+    put(p,key)
+    let at = number(p+1,n)
+    for i in 0..n { put(at+i,byte(src+i)) }
+    at+n
+}
+fn call_peer(p: u64,method: u8,end: u64) -> u64 needs { Native,std.Unsafe } {
+    assert end >= p && end-p <= 8187
+    let n = end-p
+    put(p-5,method)
+    put(p-4,0)
+    put(p-3,0)
+    put(p-2,(n >> 8).to_u8())
+    put(p-1,(n & 255).to_u8())
+    if !pipe_exact(true,p-5,n+5) || !pipe_exact(false,p-4,4) { return 0 }
+    let size = be(p-4,4)
+    if size == 0 { return p }
+    if size > 8192 || !pipe_exact(false,p,size) { return 0 }
+    p+size
+}
+fn take_number(mut pos: u64,end: u64) -> u64 needs { std.Unsafe } {
+    let v = 0u64
+    for i in 0..5 {
+        if pos+i >= end { return 4294967296 }
+        let b = byte(pos+i).to_u64()
+        if i == 4 && b > 15 { return 4294967296 }
+        v = v | ((b & 127) << (7*i))
+        if b < 128 { pos = pos+i+1; return v }
+    }
+    4294967296
+}
+fn add_capability(start: u64) -> u64 needs { std.Unsafe } {
+    let end = start
+    let description: [u8] = "\x0a\x16groupContextExtensions\x32\x09\x08\x03\x12\x05\x00\x00\x02\x00\x01"
+    put(end,26)
+    end = number(end+1,description.len)
+    for i in 0..description.len { put(end+i,description[i]) }
+    end = end+description.len
+    end
+}
+
+fn invoke(e: u64,b: u64,receiver: u64,class_name: str,name: str,sig: str,values: [u64]) -> u64 needs { Java,std.Unsafe } {
+    let c = lookup(e,b,class_name)
+    let make = name == "<init>"
+    let shared = receiver == 0 && !make
+    let id = method(e,b,c,name,sig,shared)
+    if id == 0 || values.len > 8 { return 0 }
+    for i in 0..values.len { write(b+1024+i*8,values[i]) }
+    let index = if make { 30u64 } else if shared { 116u64 } else { 36u64 }
+    let obj = Java.object(table(e,index),e,if receiver == 0 { c } else { receiver },id,b+1024)
+    if failed(e) { return 0 }
+    obj
+}
+fn jbytes(e: u64,p: u64,n: u64) -> u64 needs { Java,std.Unsafe } {
+    if n == 0 || n > 4000 { return 0 }
+    let a = Java.array(table(e,176),e,n.to_i32())
+    if failed(e) || a == 0 { return 0 }
+    Java.byte_region(table(e,208),e,a,0,n.to_i32(),p)
+    if failed(e) { return 0 }
+    a
+}
+fn copy_array(e: u64,a: u64,p: u64) -> u64 needs { Java,std.Unsafe } {
+    if a == 0 { return 0 }
+    let n = Java.length(table(e,171),e,a)
+    if failed(e) || n <= 0 || n > 3700 { return 0 }
+    Java.byte_region(table(e,200),e,a,0,n,p)
+    if failed(e) { return 0 }
+    n.to_u64()
+}
+fn material(e: u64,b: u64,pair: u64,engine: u64,signature: bool,secret: bool) -> u64 needs { Java,std.Unsafe } {
+    if pair == 0 || engine == 0 { return 0 }
+    let key = invoke(e,b,pair,"org/bouncycastle/crypto/AsymmetricCipherKeyPair",if secret { "getPrivate" } else { "getPublic" },"()Lorg/bouncycastle/crypto/params/AsymmetricKeyParameter;",[0u64])
+    if key == 0 { return 0 }
+    let class_name = if signature { "org/bouncycastle/mls/crypto/MlsCipherSuite" } else { "org/bouncycastle/crypto/hpke/HPKE" }
+    let name = if signature {
+        if secret { "serializeSignaturePrivateKey" } else { "serializeSignaturePublicKey" }
+    } else if secret { "serializePrivateKey" } else { "serializePublicKey" }
+    invoke(e,b,engine,class_name,name,"(Lorg/bouncycastle/crypto/params/AsymmetricKeyParameter;)[B",[key])
+}
+
+fn trial(e: u64,b: u64,changed: bool,local: bool,follow: u64) -> u8 needs { Java,Native,std.Unsafe } {
+    let cipher = "org/bouncycastle/mls/crypto/MlsCipherSuite"
+    let suite = invoke(e,b,0,cipher,"getSuite","(S)Lorg/bouncycastle/mls/crypto/MlsCipherSuite;",[1u64])
+    if suite == 0 { return 51 }
+    let hpke = invoke(e,b,suite,cipher,"getHPKE","()Lorg/bouncycastle/crypto/hpke/HPKE;",[0u64])
+    if hpke == 0 { return 52 }
+    let pair = "()Lorg/bouncycastle/crypto/AsymmetricCipherKeyPair;"
+    let init = invoke(e,b,hpke,"org/bouncycastle/crypto/hpke/HPKE","generatePrivateKey",pair,[0u64])
+    let leaf = invoke(e,b,hpke,"org/bouncycastle/crypto/hpke/HPKE","generatePrivateKey",pair,[0u64])
+    let signing = invoke(e,b,suite,cipher,"generateSignatureKeyPair",pair,[0u64])
+    let init_pub = material(e,b,init,hpke,false,false)
+    let init_sk = material(e,b,init,hpke,false,true)
+    let leaf_pub = material(e,b,leaf,hpke,false,false)
+    let sig_pub = material(e,b,signing,suite,true,false)
+    let sig_sk = material(e,b,signing,suite,true,true)
+    if init_pub == 0 || init_sk == 0 || leaf_pub == 0 || sig_pub == 0 || sig_sk == 0 { return 53 }
+    let id = jbytes(e,cstr(b+1200,"bc-member"),9)
+    let cred = invoke(e,b,0,"org/bouncycastle/mls/codec/Credential","forBasic","([B)Lorg/bouncycastle/mls/codec/Credential;",[id])
+    let caps = invoke(e,b,0,"org/bouncycastle/mls/codec/Capabilities","<init>","()V",[0u64])
+    let life = invoke(e,b,0,"org/bouncycastle/mls/TreeKEM/LifeTime","<init>","()V",[0u64])
+    let list = invoke(e,b,0,"java/util/ArrayList","<init>","()V",[0u64])
+    if cred == 0 || caps == 0 || life == 0 || list == 0 { return 54 }
+    let node = invoke(e,b,0,"org/bouncycastle/mls/TreeKEM/LeafNode","<init>","(Lorg/bouncycastle/mls/crypto/MlsCipherSuite;[B[BLorg/bouncycastle/mls/codec/Credential;Lorg/bouncycastle/mls/codec/Capabilities;Lorg/bouncycastle/mls/TreeKEM/LifeTime;Ljava/util/List;[B)V",[suite,leaf_pub,sig_pub,cred,caps,life,list,sig_sk])
+    if node == 0 { return 55 }
+    let kp = invoke(e,b,0,"org/bouncycastle/mls/codec/KeyPackage","<init>","(Lorg/bouncycastle/mls/crypto/MlsCipherSuite;[BLorg/bouncycastle/mls/TreeKEM/LeafNode;Ljava/util/List;[B)V",[suite,init_pub,node,list,sig_sk])
+    if kp == 0 { return 56 }
+    let frame = invoke(e,b,0,"org/bouncycastle/mls/codec/MLSMessage","keyPackage","(Lorg/bouncycastle/mls/codec/KeyPackage;)Lorg/bouncycastle/mls/codec/MLSMessage;",[kp])
+    if frame == 0 { return 57 }
+    let bytes = encode(e,b,frame)
+    let size = copy_array(e,bytes,b+11900)
+    if size < 8 || be(b+11900,4) != 65541 { return 58 }
+    let welcome = if local { sponsor(e,b,kp,changed) } else { invitation(e,b,size,changed) }
+    if welcome == 0 { return 59 }
+    let map = invoke(e,b,0,"java/util/HashMap","<init>","()V",[0u64])
+    if map == 0 { return 60 }
+    let group = invoke(e,b,0,"org/bouncycastle/mls/protocol/Group","<init>","([BLorg/bouncycastle/crypto/AsymmetricCipherKeyPair;[BLorg/bouncycastle/mls/codec/KeyPackage;Lorg/bouncycastle/mls/codec/Welcome;Lorg/bouncycastle/mls/TreeKEM/TreeKEMPublicKey;Ljava/util/Map;Ljava/util/Map;)V",[init_sk,leaf,sig_sk,kp,welcome,0u64,map,map])
+    if group == 0 { return 61 }
+    let verdict = inspect(e,b,group,1)
+    if changed { return if verdict == 72 { 0 } else if verdict == 0 { 68 } else { verdict } }
+    if verdict != 0 || follow == 0 { return verdict }
+    later_commit(e,b,group,follow == 2)
+}
+fn encode(e: u64,b: u64,obj: u64) -> u64 needs { Java,std.Unsafe } {
+    invoke(e,b,0,"org/bouncycastle/mls/codec/MLSOutputStream","encode","(Ljava/lang/Object;)[B",[obj])
+}
+fn invitation(e: u64,b: u64,size: u64,changed: bool) -> u64 needs { Java,Native,std.Unsafe } {
+    let p = b+2048
+    if Native.random(0,b+1152,32,2) != 0 { return 0 }
+    let head = octets(p,10,b+1152,32)
+    put(head,16)
+    put(head+1,1)
+    let created = call_peer(p,8,octets(head+2,34,cstr(b+1200,"peer"),4))
+    if created < p { return 0 }
+    let state = 0u64
+    if created > p {
+        if byte(p) != 8 { return 0 }
+        let next = p+1
+        state = take_number(mut next,created)
+        if next != created || state > 4294967295 { return 0 }
+    }
+    let desc = p+4096
+    put(desc,10)
+    put(desc+1,3)
+    put(desc+2,97)
+    put(desc+3,100)
+    put(desc+4,100)
+    let tail = octets(desc+5,18,b+11900,size)
+    put(p,8)
+    let request = octets(number(p+1,state),26,desc,tail-desc)
+    if changed { request = add_capability(request) }
+    let end = call_peer(p,9,request)
+    if end <= p || byte(p) != 10 { return 0 }
+    let index = p+1
+    let count = take_number(mut index,end)
+    if count < 32 || index+count >= end { return 0 }
+    index = index+count
+    if byte(index) != 18 { return 0 }
+    index = index+1
+    let size_w = take_number(mut index,end)
+    let welcome = index
+    if size_w < 4 || size_w > 4000 || index+size_w != end || be(welcome,4) != 65539 { return 0 }
+    let arr = jbytes(e,welcome,size_w)
+    let frame = lookup(e,b,"org/bouncycastle/mls/codec/MLSMessage")
+    if arr == 0 || frame == 0 { return 0 }
+    let msg = invoke(e,b,0,"org/bouncycastle/mls/codec/MLSInputStream","decode","([BLjava/lang/Class;)Ljava/lang/Object;",[arr,frame])
+    if msg == 0 { return 0 }
+    let field = Java.method(table(e,94),e,frame,cstr(b,"welcome"),cstr(b+512,"Lorg/bouncycastle/mls/codec/Welcome;"))
+    if failed(e) || field == 0 { return 0 }
+    let w = Java.field(table(e,95),e,msg,field)
+    if failed(e) { return 0 }
+    w
+}
+
+fn inspect(e: u64,b: u64,group: u64,expected_epoch: u64) -> u8 needs { Java,std.Unsafe } {
+    let name = "org/bouncycastle/mls/protocol/Group"
+    let g = lookup(e,b,name)
+    let epoch = method(e,b,g,"getEpoch","()J",false)
+    if epoch == 0 { return 62 }
+    let value = Java.long_value(table(e,54),e,group,epoch,0)
+    if failed(e) || value != expected_epoch { return 63 }
+    let id = invoke(e,b,group,name,"getGroupID","()[B",[0u64])
+    if copy_array(e,id,b+2048) != 32 { return 64 }
+    for i in 0..32 { if byte(b+2048+i) != byte(b+1152+i) { return 65 } }
+    let list = invoke(e,b,group,name,"getExtensions","()Ljava/util/List;",[0u64])
+    let t = lookup(e,b,"java/util/List")
+    let count = method(e,b,t,"size","()I",false)
+    if count == 0 || list == 0 { return 66 }
+    let n = Java.integer(table(e,51),e,list,count,0)
+    if failed(e) { return 67 }
+    // Only the empty context is within the disposable fixture's allowlist.
+    // A test pass on the other branch means the change was identified and refused.
+    if n == 0 { return 0 }
+    if n != 1 { return 69 }
+    let ext = invoke(e,b,list,"java/util/List","get","(I)Ljava/lang/Object;",[0u64])
+    if ext == 0 || copy_array(e,encode(e,b,ext),b+2048) != 8 { return 70 }
+    // RFC 9420 RequiredCapabilities, only Basic credentials required.
+    let required: [u8] = "\x00\x03\x05\x00\x00\x02\x00\x01"
+    for i in 0..required.len { if byte(b+2048+i) != required[i] { return 71 } }
+    72
+}
+// CT-36 offline control. Generate an independent sponsor credential, create a
+// real commit and hand over only the serialized Welcome to a new group.
+fn sponsor(e: u64,b: u64,kp: u64,changed: bool) -> u64 needs { Java,Native,std.Unsafe } {
+    let cipher = "org/bouncycastle/mls/crypto/MlsCipherSuite"
+    let suite = invoke(e,b,0,cipher,"getSuite","(S)Lorg/bouncycastle/mls/crypto/MlsCipherSuite;",[1u64])
+    if suite == 0 { return 0 }
+    let hpke = invoke(e,b,suite,cipher,"getHPKE","()Lorg/bouncycastle/crypto/hpke/HPKE;",[0u64])
+    if hpke == 0 { return 0 }
+    let pair = "()Lorg/bouncycastle/crypto/AsymmetricCipherKeyPair;"
+    let leaf = invoke(e,b,hpke,"org/bouncycastle/crypto/hpke/HPKE","generatePrivateKey",pair,[0u64])
+    let signing = invoke(e,b,suite,cipher,"generateSignatureKeyPair",pair,[0u64])
+    let leaf_pub = material(e,b,leaf,hpke,false,false)
+    let sig_pub = material(e,b,signing,suite,true,false)
+    let sig_sk = material(e,b,signing,suite,true,true)
+    if leaf_pub == 0 || sig_pub == 0 || sig_sk == 0 { return 0 }
+    let id = jbytes(e,cstr(b+1200,"bc-invite"),9)
+    let cred = invoke(e,b,0,"org/bouncycastle/mls/codec/Credential","forBasic","([B)Lorg/bouncycastle/mls/codec/Credential;",[id])
+    let caps = invoke(e,b,0,"org/bouncycastle/mls/codec/Capabilities","<init>","()V",[0u64])
+    let life = invoke(e,b,0,"org/bouncycastle/mls/TreeKEM/LifeTime","<init>","()V",[0u64])
+    let list = invoke(e,b,0,"java/util/ArrayList","<init>","()V",[0u64])
+    if cred == 0 || caps == 0 || life == 0 || list == 0 { return 0 }
+    let node = invoke(e,b,0,"org/bouncycastle/mls/TreeKEM/LeafNode","<init>","(Lorg/bouncycastle/mls/crypto/MlsCipherSuite;[B[BLorg/bouncycastle/mls/codec/Credential;Lorg/bouncycastle/mls/codec/Capabilities;Lorg/bouncycastle/mls/TreeKEM/LifeTime;Ljava/util/List;[B)V",[suite,leaf_pub,sig_pub,cred,caps,life,list,sig_sk])
+    if node == 0 { return 0 }
+    if Native.random(0,b+1152,32,2) != 0 { return 0 }
+    let room = jbytes(e,b+1152,32)
+    let group = invoke(e,b,0,"org/bouncycastle/mls/protocol/Group","<init>","([BLorg/bouncycastle/mls/crypto/MlsCipherSuite;Lorg/bouncycastle/crypto/AsymmetricCipherKeyPair;[BLorg/bouncycastle/mls/TreeKEM/LeafNode;Ljava/util/List;)V",[room,suite,leaf,sig_sk,node,list])
+    let add = invoke(e,b,0,"org/bouncycastle/mls/codec/Proposal","add","(Lorg/bouncycastle/mls/codec/KeyPackage;)Lorg/bouncycastle/mls/codec/Proposal;",[kp])
+    if group == 0 || add == 0 { return 0 }
+    let one = "(Ljava/lang/Object;)Ljava/util/List;"
+    let proposals = invoke(e,b,0,"java/util/List","of",one,[add])
+    if changed {
+        let data = jbytes(e,cstr(b+1200,"\x00\x00\x02\x00\x01"),5)
+        let ext = invoke(e,b,0,"org/bouncycastle/mls/codec/Extension","<init>","(I[B)V",[3u64,data])
+        let exts = invoke(e,b,0,"java/util/List","of",one,[ext])
+        let edit = invoke(e,b,0,"org/bouncycastle/mls/codec/Proposal","groupContextExtensions","(Ljava/util/List;)Lorg/bouncycastle/mls/codec/Proposal;",[exts])
+        if ext == 0 || exts == 0 || edit == 0 { return 0 }
+        proposals = invoke(e,b,0,"java/util/List","of","(Ljava/lang/Object;Ljava/lang/Object;)Ljava/util/List;",[add,edit])
+    }
+    let bundle = send_commit(e,b,group,proposals)
+    if bundle == 0 { return 0 }
+    let frame = field_object(e,b,bundle,"org/bouncycastle/mls/protocol/Group\x24GroupWithMessage","message","Lorg/bouncycastle/mls/codec/MLSMessage;")
+    write(b+1344,field_object(e,b,bundle,"org/bouncycastle/mls/protocol/Group\x24GroupWithMessage","group","Lorg/bouncycastle/mls/protocol/Group;"))
+    if read(b+1344) == 0 { return 0 }
+    let w = field_object(e,b,frame,"org/bouncycastle/mls/codec/MLSMessage","welcome","Lorg/bouncycastle/mls/codec/Welcome;")
+    if w == 0 { return 0 }
+    let encoded = encode(e,b,w)
+    let t = lookup(e,b,"org/bouncycastle/mls/codec/Welcome")
+    if encoded == 0 || t == 0 { return 0 }
+    invoke(e,b,0,"org/bouncycastle/mls/codec/MLSInputStream","decode","([BLjava/lang/Class;)Ljava/lang/Object;",[encoded,t])
+}
+fn send_commit(e: u64,b: u64,group: u64,proposals: u64) -> u64 needs { Java,Native,std.Unsafe } {
+    if Native.random(0,b+1280,32,2) != 0 { return 0 }
+    let leaf_opts = invoke(e,b,0,"org/bouncycastle/mls/protocol/Group\x24LeafNodeOptions","<init>","()V",[0u64])
+    let opts = invoke(e,b,0,"org/bouncycastle/mls/protocol/Group\x24CommitOptions","<init>","(Ljava/util/List;ZZLorg/bouncycastle/mls/protocol/Group\x24LeafNodeOptions;)V",[proposals,1u64,0u64,leaf_opts])
+    let msg_opts = invoke(e,b,0,"org/bouncycastle/mls/protocol/Group\x24MessageOptions","<init>","()V",[0u64])
+    let params = invoke(e,b,0,"org/bouncycastle/mls/protocol/Group\x24CommitParameters","<init>","(S)V",[0u64])
+    let secret = invoke(e,b,0,"org/bouncycastle/mls/crypto/Secret","<init>","([B)V",[jbytes(e,b+1280,32)])
+    if proposals == 0 || leaf_opts == 0 || opts == 0 || msg_opts == 0 || params == 0 || secret == 0 { return 0 }
+    let bundle = invoke(e,b,group,"org/bouncycastle/mls/protocol/Group","commit","(Lorg/bouncycastle/mls/crypto/Secret;Lorg/bouncycastle/mls/protocol/Group\x24CommitOptions;Lorg/bouncycastle/mls/protocol/Group\x24MessageOptions;Lorg/bouncycastle/mls/protocol/Group\x24CommitParameters;)Lorg/bouncycastle/mls/protocol/Group\x24GroupWithMessage;",[secret,opts,msg_opts,params])
+    bundle
+}
+fn field_object(e: u64,b: u64,obj: u64,cls: str,key: str,sig: str) -> u64 needs { Java,std.Unsafe } {
+    if obj == 0 { return 0 }
+    let c = lookup(e,b,cls)
+    if c == 0 { return 0 }
+    let id = Java.method(table(e,94),e,c,cstr(b,key),cstr(b+512,sig))
+    if failed(e) || id == 0 { return 0 }
+    let value = Java.field(table(e,95),e,obj,id)
+    if failed(e) { return 0 }
+    value
+}
+fn later_commit(e: u64,b: u64,recipient: u64,changed: bool) -> u8 needs { Java,Native,std.Unsafe } {
+    let one = "(Ljava/lang/Object;)Ljava/util/List;"
+    let proposals = invoke(e,b,0,"java/util/ArrayList","<init>","()V",[0u64])
+    if changed {
+        let data = jbytes(e,cstr(b+1200,"\x00\x00\x02\x00\x01"),5)
+        let ext = invoke(e,b,0,"org/bouncycastle/mls/codec/Extension","<init>","(I[B)V",[3u64,data])
+        let exts = invoke(e,b,0,"java/util/List","of",one,[ext])
+        let edit = invoke(e,b,0,"org/bouncycastle/mls/codec/Proposal","groupContextExtensions","(Ljava/util/List;)Lorg/bouncycastle/mls/codec/Proposal;",[exts])
+        if ext == 0 || exts == 0 || edit == 0 { return 73 }
+        proposals = invoke(e,b,0,"java/util/List","of",one,[edit])
+    }
+    let bundle = send_commit(e,b,read(b+1344),proposals)
+    if bundle == 0 { return 74 }
+    let frame = field_object(e,b,bundle,"org/bouncycastle/mls/protocol/Group\x24GroupWithMessage","message","Lorg/bouncycastle/mls/codec/MLSMessage;")
+    if frame == 0 { return 75 }
+    let encoded = encode(e,b,frame)
+    if encoded == 0 { return 76 }
+    let next = invoke(e,b,recipient,"org/bouncycastle/mls/protocol/Group","handle","([BLorg/bouncycastle/mls/protocol/Group;)Lorg/bouncycastle/mls/protocol/Group;",[encoded,0u64])
+    if next == 0 { return 77 }
+    let verdict = inspect(e,b,next,2)
+    if changed { return if verdict == 72 { 0 } else if verdict == 0 { 78 } else { verdict } }
+    verdict
+}

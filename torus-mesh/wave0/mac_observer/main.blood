@@ -1,0 +1,112 @@
+namespace observer
+
+// CT-50 public Windows x64 observer. Supply a separately trusted lab identity.
+// One challenge per process. A match cannot authorize a release or prove freshness.
+extern service Crypto {
+    fn random(alg: u64,@ptr mut data: [u8],len: u32,flags: u32) -> i32 = "BCryptGenRandom"
+    fn open(mut alg: u64,@ptr name: [u16],impl: u64,flags: u32) -> i32 = "BCryptOpenAlgorithmProvider"
+    fn release(alg: u64,flags: u32) -> i32 = "BCryptCloseAlgorithmProvider"
+    fn hash(alg: u64,key: u64,key_size: u32,@ptr bytes: [u8],size: u32,@ptr mut out: [u8],n: u32) -> i32 = "BCryptHash"
+    fn load(alg: u64,base: u64,@ptr kind: [u16],mut key: u64,@ptr body: [u8],n: u32,flags: u32) -> i32 = "BCryptImportKeyPair"
+    fn destroy(key: u64) -> i32 = "BCryptDestroyKey"
+    fn verify(key: u64,pad: u64,@ptr digest: [u8],n: u32,@ptr sig: [u8],size: u32,flags: u32) -> i32 = "BCryptVerifySignature"
+    fn decode(enc: u32,kind: u64,@ptr der: [u8],len: u32,flags: u32,params: u64,@ptr mut pair: [u64],mut n: u32) -> i32 = "CryptDecodeObjectEx"
+    fn encode(enc: u32,kind: u64,@ptr pair: [u64],flags: u32,params: u64,@ptr mut der: [u8],mut n: u32) -> i32 = "CryptEncodeObjectEx"
+}
+
+fn unhex(text: str,mut dst: [u8]) -> bool {
+    let n = std.enc.hex_decode(text,mut dst) catch { std.Malformed { at } => 0 }
+    if n == 0 || n*2 != text.len { return false }
+    let canonical: str = ""
+    std.enc.push_hex(mut canonical,dst,n)
+    canonical == text
+}
+
+fn signature(line: str,mut raw: [u8]) -> bool needs { Crypto,std.Unsafe } {
+    if line.len < 16 || line.len > 144 || line.len%2 != 0 { return false }
+    let der = [0u8;72]
+    if !unhex(line,mut der[0..72]) { return false }
+    let size = (line.len/2).to_u32()
+    // wincrypt.h X509_ECC_SIGNATURE (47). Keep the CERT_ECC_SIGNATURE
+    // and both CRYPT_UINT_BLOB buffers alive through conversion and re-encoding.
+    let pair = [0u64;16]
+    let used = 128u32
+    if Crypto.decode(1,47,der[0..72],size,0,0,mut pair[0..16],mut used) == 0 || used < 32 { return false }
+    let canonical = [0u8;72]
+    let count = 72u32
+    if Crypto.encode(1,47,pair[0..16],0,0,mut canonical[0..72],mut count) == 0 || count != size { return false }
+    for i in 0..size.to_u64() { if der[i] != canonical[i] { return false } }
+    // CryptoAPI returns little-endian unsigned integers. CNG takes two
+    // zero-padded, big-endian P-256 coordinates in r || s order.
+    for j in 0..2 {
+        let len = pair[2*j].to_u32().to_u64()
+        let ptr = pair[2*j+1]
+        if len == 0 || len > 32 || ptr == 0 { return false }
+        for i in 0..len { raw[32*j+31-i] = std.ffi.Ptr.from_raw<u8>(ptr+i).read() }
+    }
+    true
+}
+
+fn audit(identity: str,expected: str) -> u8 needs { Crypto,std.sys.Host,std.Unsafe } fails { std.sys.IoError } {
+    if identity.len != 194 || (expected != "1" && expected != "2" && expected != "unknown") { return 2 }
+    let id = [0u8;97]
+    if !unhex(identity,mut id[0..97]) || id[32] != 4 { return 3 }
+    let alg = 0u64
+    let hash = 0u64
+    let sha = std.sys.utf8_to_utf16_nul("SHA256")
+    let ec = std.sys.utf8_to_utf16_nul("ECDSA_P256")
+    if Crypto.open(mut hash,sha.view_of(),0,0) != 0 { return 60 }
+    defer { let _ = Crypto.release(hash,0) }
+    if Crypto.open(mut alg,ec.view_of(),0,0) != 0 { return 61 }
+    defer { let _ = Crypto.release(alg,0) }
+    let blob = [0u8;72]
+    // BCRYPT_ECCKEY_BLOB: ECDSA public P-256 magic, cbKey, X, Y.
+    blob[0]=69
+    blob[1]=67
+    blob[2]=83
+    blob[3]=49
+    blob[4]=32
+    for i in 0..64 { blob[8+i] = id[33+i] }
+    let key = 0u64
+    let kind = std.sys.utf8_to_utf16_nul("ECCPUBLICBLOB")
+    if Crypto.load(alg,0,kind.view_of(),mut key,blob[0..72],72,0) != 0 { return 50 }
+    defer { let _ = Crypto.destroy(key) }
+    let nonce = [0u8;16]
+    if Crypto.random(0,mut nonce[0..16],16,2) != 0 { return 51 }
+    let challenge: str = ""
+    std.enc.push_hex(mut challenge,nonce[0..16],16)
+    std.sys.Stdio.write_out("$challenge\n")?
+    let buf = std.bytes.Bytes.new()
+    let sig = [0u8;64]
+    loop {
+        if std.sys.Stdio.read_in(mut buf)? == 0 || buf.len() > 146 { return 54 }
+        let text = buf.to_str() ?? ""
+        if text.ends_with("\n") {
+            let line = text.trim()
+            if text != "$line\n" && text != "$line\r\n" { return 54 }
+            if !signature(line,mut sig[0..64]) { return 55 }
+            break
+        }
+    }
+    let digest = [0u8;32]
+    for g in [1u32,2u32] {
+        let record = if g == 1 { "0>1:alpha:A" } else { "0>1:alpha:A/1>2:beta:B" }
+        let frame = "TRS50M01:lab:authority1:${identity}:${record}:$challenge"
+        if Crypto.hash(hash,0,0,frame,frame.len.to_u32(),mut digest[0..32],32) != 0 { return 56 }
+        if Crypto.verify(key,0,digest[0..32],32,sig[0..64],64,0) == 0 {
+            std.sys.Stdio.write_out("authenticated=$g\n")?
+            if expected == "unknown" { return 58 }
+            if expected != "$g" { return 59 }
+            return 0
+        }
+    }
+    57
+}
+
+pub fn main() -> u8 {
+    provide { Crypto,std.sys.Host,std.Unsafe } {
+        let args = std.os.args()
+        if args.len() != 3 || args[0] != "audit" { return 1 }
+        audit(args[1],args[2]) catch { std.sys.IoError { .. } => 62 }
+    }
+}

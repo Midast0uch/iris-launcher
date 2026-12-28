@@ -1,0 +1,156 @@
+namespace vault
+
+// CT-19 public fixtures only. One isolated process owns liboqs's KAT generator.
+// Never use this generator for live enrollment or network signatures.
+extern service Legacy {
+    fn init() = "OQS_init"
+    fn finish() = "OQS_destroy"
+    fn generator(@ptr name: [u8]) -> u64 = "OQS_KAT_PRNG_new"
+    fn seed(g: u64, @ptr entropy: [u8], personalization: u64) = "OQS_KAT_PRNG_seed"
+    fn free(g: u64) = "OQS_KAT_PRNG_free"
+    fn pair(@ptr mut pk: [u8], @ptr mut sk: [u8]) -> i32 = "OQS_SIG_dilithium_3_keypair"
+    fn clear(@ptr mut data: [u8], n: u64) = "OQS_MEM_cleanse"
+}
+
+fn normalized(phrase: str) -> str {
+    let text: [u8] = phrase
+    let out = std.bytes.Bytes.new()
+    let gap = false
+    let words = 0u64
+    for c in text {
+        if c == 32 || (c >= 9 && c <= 13) { gap = true; continue }
+        if words == 0 || gap {
+            if words != 0 { out.push_byte(32) }
+            words = words+1
+            gap = false
+        }
+        if c >= 65 && c <= 90 { out.push_byte(c+32) }
+        else if c >= 97 && c <= 122 { out.push_byte(c) }
+        else { return "" }
+    }
+    if words != 12 { return "" }
+    out.to_str() ?? ""
+}
+
+fn fingerprint(g: u64, hash: u64, entropy: [u8], mut dest: [u8], mut memory: [u8]) -> bool needs { Legacy, Auth, Win, Derive, std.Unsafe } {
+    if entropy.len != 48 { return false }
+    let pk = [0u8;1952]
+    let sk = [0u8;4000]
+    defer { Legacy.clear(mut sk[0..4000],4000) }
+    Legacy.seed(g,entropy,0)
+    if Legacy.pair(mut pk[0..1952],mut sk[0..4000]) != 0 { return false }
+    let derived = hkdf(sk[0..4000],"iris_memory_foundation_v1.0","iris-voice-memory-key-v1",mut memory)
+    if derived != 0 { return false }
+    digest(hash,pk[0..1952],mut dest)
+}
+
+// The English list is the installed mnemonic 0.21 data file, pinned by digest.
+// Public ASCII fixtures only. Never infer a different word count or truncate.
+fn valid_words(hash: u64, dict: Vec<str>, phrase: str) -> bool needs { Auth } {
+    let words = phrase.split(" ")
+    if words.len() != 12 { return false }
+    let input = [0u8;17]
+    let bit = 0u64
+    for word in words {
+        let idx = 0u64
+        while idx < 2048 && dict[idx] != word { idx = idx+1 }
+        if idx == 2048 { return false }
+        for j in 0u64..11u64 {
+            let v = ((idx >> (10-j)) & 1).to_u8()
+            input[bit/8] = (input[bit/8] << 1) | v
+            bit = bit+1
+        }
+    }
+    let check = [0u8;32]
+    digest(hash,input[0..16],mut check[0..32]) && (check[0] >> 4) == input[16]
+}
+
+fn derive_fixture(dict: Vec<str>, g: u64, hash: u64, sha512: u64, words: str, mut dest: [u8], mut memory: [u8]) -> bool needs { Legacy, Auth, Win, Derive, std.Unsafe } {
+    let phrase = normalized(words)
+    if phrase == "" || !valid_words(hash,dict,phrase) { return false }
+    let bytes = [0u8;64]
+    defer { Legacy.clear(mut bytes[0..64],64) }
+    if Auth.hash(sha512,0,0,phrase,phrase.len().to_u32(),mut bytes[0..64],64) != 0 { return false }
+    fingerprint(g,hash,bytes[0..48],mut dest,mut memory)
+}
+
+// REQ-32. A usable local seed and permission to activate Torus are separate.
+enum Next { Clean, LocalOnly, Confirm, Stage }
+
+fn migration(existing: bool, entered: bool, current: [u8], candidate: [u8], approved: bool) -> Next {
+    if !existing { return Next.Clean }
+    if !entered || current.len != 32 || candidate.len != 32 { return Next.LocalOnly }
+    for i in 0..32 { if current[i] != candidate[i] { return Next.LocalOnly } }
+    if !approved { return Next.Confirm }
+    Next.Stage
+}
+
+fn fixture_mode(mode: str) -> bool {
+    mode == "continuity" || mode == "setup" || mode == "resume" || mode == "rollback" || mode == "restart"
+}
+
+fn continuity(mode: str) -> u8 needs { Win, Legacy, Auth, Derive, Store, std.Unsafe, std.sys.Host } {
+    if !isolated() { return 90 }
+    let kdf = check_hkdf()
+    if kdf != 0 { return kdf }
+    Legacy.init()
+    defer { Legacy.finish() }
+    let name: [u8;11] = [68,105,108,105,116,104,105,117,109,51,0]
+    let g = Legacy.generator(name[0..11])
+    if g == 0 { return 170 }
+    defer { Legacy.free(g) }
+    let hash = 0u64
+    let a = std.sys.utf8_to_utf16_nul("SHA256")
+    if Auth.provider(mut hash,a.view_of(),0,0) != 0 { return 171 }
+    defer { let _ = Auth.release(hash,0) }
+    let list = std.sys.Fs.read_text("D:\\IRIS\\Torus-W0\\proof\\vendor\\english.txt") ?? ""
+    let list_hash = [0u8;32]
+    let list_pin: [u8;32] = [47,94,237,83,164,114,123,75,248,136,13,143,63,25,158,252,144,229,133,3,100,109,159,248,239,243,162,237,59,36,219,218]
+    if list.len() != 13116 || !digest(hash,list,mut list_hash[0..32]) { return 228 }
+    for i in 0..32 { if list_hash[i] != list_pin[i] { return 229 } }
+    let dict = list.split("\n")
+    if dict.len() < 2048 { return 230 }
+    let sha = 0u64
+    let b = std.sys.utf8_to_utf16_nul("SHA512")
+    if Auth.provider(mut sha,b.view_of(),0,0) != 0 { return 172 }
+    defer { let _ = Auth.release(sha,0) }
+    // Official Dilithium3 KAT count 0. Compare SHA-256 of all 1952 public bytes.
+    let seed: [u8;48] = [6,21,80,35,77,21,140,94,201,85,149,254,4,239,122,37,118,127,46,36,204,43,196,121,208,157,134,220,154,188,253,231,5,106,140,38,111,158,249,126,208,133,65,219,210,225,255,161]
+    let expected: [u8;32] = [33,221,7,56,246,241,213,244,141,105,86,156,153,185,181,234,160,23,13,40,74,166,200,96,110,72,216,123,243,191,162,240]
+    let key = [0u8;32]
+    let other_key = [0u8;32]
+    defer { Legacy.clear(mut key[0..32],32); Legacy.clear(mut other_key[0..32],32) }
+    let x = [0u8;32]
+    let y = [0u8;32]
+    if !fingerprint(g,hash,seed[0..48],mut x[0..32],mut key[0..32]) { return 173 }
+    for i in 0..32 { if x[i] != expected[i] { return 174 } }
+    // Seed-only local recovery uses the public KAT seed before any words are read.
+    if mode != "continuity" {
+        let path = "D:\\IRIS\\Torus-W0\\proof\\trial01\\seed-only.db"
+        if !(migration(true,false,x[0..32],y[0..0],false) is .LocalOnly) { return 232 }
+        if mode == "setup" {
+            let created = create_store(path,key[0..32])
+            if created != 0 { return created }
+        }
+        let local = validate(hash,path,key[0..32],1)
+        if local != 0 { return local }
+    }
+    // Public BIP39 English examples. This proof accepts no owner input.
+    let original = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+    let spaced = "  Abandon  abandon abandon abandon abandon\tabandon abandon abandon abandon abandon abandon ABOUT  "
+    let other = "legal winner thank year wave sausage worth useful legal winner thank yellow"
+    if !derive_fixture(dict,g,hash,sha,original,mut x[0..32],mut key[0..32]) { return 175 }
+    if !derive_fixture(dict,g,hash,sha,spaced,mut y[0..32],mut other_key[0..32]) { return 176 }
+    for i in 0..32 { if x[i] != y[i] || key[i] != other_key[i] { return 177 } }
+    if !(migration(false,false,x[0..0],y[0..0],false) is .Clean) { return 224 }
+    if !(migration(true,false,x[0..32],y[0..32],true) is .LocalOnly) { return 225 }
+    if !(migration(true,true,x[0..32],y[0..32],false) is .Confirm) { return 226 }
+    let confirmed = migration(true,true,x[0..32],y[0..32],true)
+    if !(confirmed is .Stage) { return 227 }
+    if derive_fixture(dict,g,hash,sha,"",mut y[0..32],mut other_key[0..32]) { return 178 }
+    if derive_fixture(dict,g,hash,sha,"abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon",mut y[0..32],mut other_key[0..32]) { return 231 }
+    if !derive_fixture(dict,g,hash,sha,other,mut y[0..32],mut other_key[0..32]) { return 179 }
+    if !(migration(true,true,x[0..32],y[0..32],true) is .LocalOnly) { return 180 }
+    if mode == "continuity" { return 0 }
+    store_trial(mode,hash,key[0..32],other_key[0..32])
+}

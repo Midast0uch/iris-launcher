@@ -1,0 +1,183 @@
+namespace wirecheck
+
+// Disposable PC1 test. All buffers are local. No Vault API or network.
+fn be(p: u64,n: u64) -> u64 needs { std.Unsafe } {
+    let v = 0u64
+    for i in 0..n { v = (v << 8) | byte(p+i).to_u64() }
+    v
+}
+
+fn eq_bytes(a: u64,b: u64,n: u64) -> bool needs { std.Unsafe } {
+    for i in 0..n { if byte(a+i) != byte(b+i) { return false } }
+    true
+}
+
+fn copy_buf(src: u64,n: u64,s: u64) -> Buffer needs { Api,std.Unsafe } {
+    assert n > 0 && n < 65536
+    let b = Api.buf(n,s)
+    assert status_code(s) == 0 && b.len == n
+    for i in 0..n { put(b.data+i,byte(src+i)) }
+    b
+}
+
+fn objects(obj: u64,s: u64) -> Buffer needs { Api,std.Unsafe } {
+    let b = Api.buf(12,s)
+    assert status_code(s) == 0 && b.len == 12
+    for i in 0..3 { put(b.data+i,0) }
+    put(b.data+3,1)
+    for i in 0..8 { put(b.data+4+i,((obj >> (8*(7-i))) & 255).to_u8()) }
+    b
+}
+
+@c_fn("local_release")
+pub fn release_local(h: u64) {
+    provide { std.Unsafe } { write(h-1+88,1) }
+}
+
+// The x64 ABI supplies a pointer to the by-value RustBuffer. Take
+// ownership once. Completion runs on the polling thread outside the callback.
+@c_fn("local_bundle")
+pub fn bundle_local(tagged: u64,p: u64,cb: u64,ticket: u64,out: u64) {
+    provide { std.Unsafe,Api } {
+        let h = tagged-1
+        write(out,h+9)
+        write(out+8,Api.release_ptr().raw())
+        write(h+8,read(p))
+        write(h+16,read(p+8))
+        write(h+24,read(p+16))
+        write(h+32,cb)
+        write(h+40,ticket)
+        write(h,1)
+    }
+}
+
+@c_fn("local_history")
+pub fn unexpected_history(tagged: u64,p: u64,cb: u64,ticket: u64,out: u64) {
+    provide { std.Unsafe,Api } {
+        let h = tagged-1
+        write(out,h+9)
+        write(out+8,Api.release_ptr().raw())
+        write(h,2)
+    }
+}
+
+// at +0 event, +8 readiness, +16 status, +48 transport, +160 transaction,
+// +256 command table, +272 spare, +304 transaction future.
+fn ptr_result(f: u64,h: u64) -> u64 needs { Api,std.Unsafe } {
+    defer { Api.free_ptr(f) }
+    for i in 0..128 {
+        Api.poll_ptr(f,Api.wake_ptr().raw(),h)
+        assert Api.wait(read(h),3000) == 0
+        if byte(h+8) == 1 { return Api.end_ptr(f,h+16) }
+    }
+    0
+}
+
+fn data_result(f: u64,h: u64) -> Buffer needs { Api,std.Unsafe } {
+    defer { Api.free_buf(f) }
+    for i in 0..128 {
+        Api.poll_buf(f,Api.wake_ptr().raw(),h)
+        assert Api.wait(read(h),3000) == 0
+        if byte(h+8) == 1 { return Api.end_buf(f,h+16) }
+    }
+    assert false
+    Buffer { cap:0,len:0,data:0 }
+}
+
+fn done(f: u64,h: u64) -> u8 needs { Api,Reply,std.Unsafe } {
+    defer { Api.free_void(f) }
+    let t = h+48
+    for i in 0..128 {
+        Api.poll_void(f,Api.wake_ptr().raw(),h)
+        if read(t) == 2 { return 222 }
+        if read(t) == 1 {
+            write(t,3)
+            Reply.reply(read(t+32),read(t+40),t+48)
+        }
+        if Api.wait(read(h),3000) != 0 { return 223 }
+        if byte(h+8) == 1 {
+            Api.end_void(f,h+16)
+            return status_code(h+16)
+        }
+    }
+    224
+}
+
+fn start_tx(core: u64,h: u64) -> u64 needs { Api,std.Unsafe } {
+    for k in 0..4 { write(h+224+8*k,0) }
+    let f = Api.transaction(Api.clone_core(core,h+16),h+161)
+    write(h+304,f)
+    assert enter(f,h+160)
+    read(h+200)
+}
+
+fn close_tx(h: u64,refuse: bool) -> u8 needs { Api,Reply,std.Unsafe } {
+    let f = read(h+304)
+    Api.drop_ctx(read(h+200),h+16)
+    let result = finish(f,h+160,h+16,refuse)
+    Api.free_void(f)
+    if !dropped(h+160) { return 225 }
+    result
+}
+
+fn who(id: u64,s: u64) -> u64 needs { Api,std.Unsafe } {
+    let user = Api.uuid(lower("00000000-0000-4000-8000-000000000001"),s)
+    let device = Api.device(id,s)
+    let x = Api.client(user,device,lower("example.invalid"),s)
+    assert x != 0 && status_code(s) == 0
+    x
+}
+
+fn room(h: u64) -> u64 needs { Api,std.Unsafe } {
+    Api.id(copy_buf(h+320,36,h+16),h+16)
+}
+
+fn setup(ctx: u64,h: u64,id: u64) -> u64 needs { Api,Reply,std.Unsafe } {
+    let s = h+16
+    let result = done(Api.init_mls(Api.ctx(ctx,s),who(id,s),h+49),h)
+    if result != 0 { return 0 }
+    let key = Api.basic(lower("\x00\x00\x00\x01"),who(id,s),s)
+    if key == 0 || status_code(s) != 0 { return 0 }
+    ptr_result(Api.enroll(Api.ctx(ctx,s),key),h)
+}
+
+fn history_off(core: u64,h: u64) -> bool needs { Api,std.Unsafe } {
+    let f = Api.history(Api.clone_core(core,h+16),room(h))
+    defer { Api.free_bool(f) }
+    for i in 0..128 {
+        Api.poll_bool(f,Api.wake_ptr().raw(),h)
+        if Api.wait(read(h),3000) != 0 { return false }
+        if byte(h+8) == 1 {
+            let value = Api.end_bool(f,h+16)
+            return status_code(h+16) == 0 && value == 0
+        }
+    }
+    false
+}
+
+fn correct_id(x: u64,id: u64,s: u64) -> bool needs { Api,std.Unsafe } {
+    let a = Api.client_bytes(x,s)
+    let b = Api.client_bytes(who(id,s),s)
+    let same = status_code(s) == 0 && a.len > 4 && a.len == b.len && eq_bytes(a.data,b.data,a.len)
+    dispose(move a)
+    dispose(move b)
+    same
+}
+
+fn thumb(p: u64,n: u64,id: u64,s: u64) -> u64 needs { Api,std.Unsafe } {
+    if n < 23 || byte(p) != 1 || !correct_id(be(p+1,8),id,s) || be(p+9,4) != 1 { return 0 }
+    let length = be(p+13,4)
+    if length != 43 || n != 22+length || be(p+17+length,4) != 1 || byte(p+21+length) != 0 { return 0 }
+    p+17
+}
+
+fn member_key(ctx: u64,h: u64,id: u64,dest: u64) -> bool needs { Api,std.Unsafe } {
+    let s = h+16
+    let b = data_result(Api.identity(Api.ctx(ctx,s),room(h),objects(who(id,s),s)),h)
+    defer { dispose(move b) }
+    if status_code(s) != 0 || b.len < 4 || be(b.data,4) != 1 { return false }
+    let p = thumb(b.data+4,b.len-4,id,s)
+    if p == 0 { return false }
+    for i in 0..43 { put(dest+i,byte(p+i)) }
+    true
+}

@@ -1,0 +1,64 @@
+namespace wirecheck
+
+// CT-32 isolated removal control. No recovered device or authority is issued.
+fn excluded(ctx: u64,h: u64) -> bool needs { Api,std.Unsafe } {
+    let s = h+16
+    let ids = data_result(Api.members(Api.ctx(ctx,s),room(h)),h)
+    defer { dispose(move ids) }
+    if status_code(s) != 0 || ids.len != 12 || be(ids.data,4) != 1 || !correct_id(be(ids.data+4,8),1,s) { return false }
+    at_epoch(ctx,h,2) && member_key(ctx,h,1,h+400) && eq_bytes(h+400,h+496,43)
+}
+
+fn remove_old(core: u64,h: u64) -> u8 needs { Api,Reply,std.Unsafe } {
+    let s = h+16
+    if read(h+48) != 3 { return 174 }
+    for i in 0..6 { write(h+48+8*i,0) }
+    let ctx = start_tx(core,h)
+    if !at_epoch(ctx,h,1) || !roster(ctx,h) || !eq_bytes(h+400,h+496,43) || !eq_bytes(h+448,h+544,43) { return 175 }
+    if done(Api.remove_clients(Api.ctx(ctx,s),room(h),objects(who(2,s),s)),h) != 0 || read(h+48) != 3 { return 176 }
+    let b = Buffer { cap:read(h+56),len:read(h+64),data:read(h+72) }
+    defer { dispose(move b) }
+    let n = simple_commit(b,s)
+    if n == 0 { return 177 }
+    if !excluded(ctx,h) || close_tx(h,false) != 0 || !history_off(core,h) { return 181 }
+    let check = start_tx(core,h)
+    if !excluded(check,h) || close_tx(h,false) != 0 { return 182 }
+    // Simulate a returning peer seeing later ciphertext before the removal.
+    if Api.random(0,h+364,32,2) != 0 || !send_proof(core,h) { return 183 }
+    if !pipe_exact(true,b.data+1,4+n) { return 184 }
+    0
+}
+
+fn return_offline(core: u64,h: u64) -> u8 needs { Api,Reply,std.Unsafe } {
+    let s = h+16
+    let cipher = receive_vec(h)
+    let old = start_tx(core,h)
+    if !at_epoch(old,h,1) { return 185 }
+    let outcome = data_result(Api.unseal(Api.ctx(old,s),room(h),move cipher),h)
+    defer { dispose(move outcome) }
+    if status_code(s) != 0 || outcome.len != 20 || be(outcome.data,4) != 1 || be(outcome.data+4,4) != 2 || be(outcome.data+8,4) != 1 || be(outcome.data+12,8) != 2 { return 186 }
+    if close_tx(h,true) != 5 { return 187 }
+    let packet = receive_vec(h)
+    let ctx = start_tx(core,h)
+    let msg = data_result(Api.unseal(Api.ctx(ctx,s),room(h),move packet),h)
+    defer { dispose(move msg) }
+    if status_code(s) != 0 || msg.len < 36 || be(msg.data,4) != 1 || be(msg.data+4,4) != 1 || be(msg.data+8,4) != 2 || byte(msg.data+12) != 0 { return 188 }
+    let signer = thumb(msg.data+13,msg.len-13,1,s)
+    if signer == 0 || !eq_bytes(signer,h+400,43) { return 189 }
+    if close_tx(h,false) != 0 || !absent(core,h) { return 190 }
+    0
+}
+
+fn absent(core: u64,h: u64) -> bool needs { Api,std.Unsafe } {
+    let f = Api.exists(Api.clone_core(core,h+16),room(h))
+    defer { Api.free_bool(f) }
+    for i in 0..128 {
+        Api.poll_bool(f,Api.wake_ptr().raw(),h)
+        if Api.wait(read(h),3000) != 0 { return false }
+        if byte(h+8) == 1 {
+            let found = Api.end_bool(f,h+16)
+            return status_code(h+16) == 0 && found == 0
+        }
+    }
+    false
+}
