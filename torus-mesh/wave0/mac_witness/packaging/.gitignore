@@ -1,0 +1,9 @@
+# Only account-independent packaging metadata belongs here.
+*
+!.gitignore
+!README.md
+!Inputs/
+!Inputs/Info.plist
+!Inputs/TorusWitness.entitlements
+!TorusWitness.xcodeproj/
+!TorusWitness.xcodeproj/project.pbxproj
