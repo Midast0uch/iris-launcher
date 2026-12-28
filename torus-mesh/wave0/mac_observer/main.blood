@@ -47,7 +47,56 @@ fn signature(line: str,mut raw: [u8]) -> bool needs { Crypto,std.Unsafe } {
     true
 }
 
-fn audit(identity: str,expected: str) -> u8 needs { Crypto,std.sys.Host,std.Unsafe } fails { std.sys.IoError } {
+// A console or a pipe can block even mid-line. Keep one deadline for this
+// one-shot, read-only process. The timer owns no pointers into the reader.
+extern service Deadline {
+    fn start(mut timer: u64,queue: u64,cb: u64,arg: u64,due: u32,period: u32,flags: u32) -> i32 = "CreateTimerQueueTimer"
+    fn stop(queue: u64,timer: u64,done: u64) -> i32 = "DeleteTimerQueueTimer"
+    fn now() -> u64 = "GetTickCount64"
+    fn exit(code: u32) = "ExitProcess"
+    @c_symbol("observer_timeout")
+    fn callback() -> std.ffi.CFn<fn(u64,u8)>
+}
+
+@c_fn("observer_timeout")
+pub fn expired(context: u64,fired: u8) {
+    provide { Deadline } { Deadline.exit(53) }
+}
+
+fn reply(challenge: str,mut sig: [u8]) -> u8 needs { Deadline,Crypto,std.sys.Host,std.Unsafe } fails { std.sys.IoError } {
+    let limit = 60000u32
+    let start = Deadline.now()
+    let timer = 0u64
+    if Deadline.start(mut timer,0,Deadline.callback().raw(),0,limit,0,0) == 0 { return 52 }
+    // INVALID_HANDLE_VALUE waits for any in-flight timeout before returning.
+    defer { if Deadline.stop(0,timer,18446744073709551615) == 0 { Deadline.exit(52) } }
+    std.sys.Stdio.eprintln("Recovery held. No lab reply within 60 s ends this check. Reconnect and reconcile before release.")
+    std.sys.Stdio.write_out("$challenge\n")?
+    let buf = std.bytes.Bytes.new()
+    loop {
+        let from = buf.len()
+        // At most 72 DER bytes in lower hex, followed by LF or CRLF.
+        // Include a sentinel byte to catch oversized or concatenated input.
+        if std.sys.Stdio.read_in_max(mut buf,147-from)? == 0 { return 54 }
+        if Deadline.now()-start >= limit.to_u64() { return 53 }
+        let bytes = buf.view_of()
+        for i in from..bytes.len {
+            let b = bytes[i]
+            if b == 10 {
+                if i+1 != bytes.len { return 54 }
+                let end = if i > 0 && bytes[i-1] == 13 { i-1 } else { i }
+                let line = std.bytes.to_str(bytes[0..end]) ?? ""
+                if !signature(line,mut sig) { return 55 }
+                return 0
+            }
+            if i > 0 && bytes[i-1] == 13 { return 54 }
+            if i > 144 || (i == 144 && b != 13) { return 54 }
+            if b != 13 && !(b >= 48 && b <= 57) && !(b >= 97 && b <= 102) { return 55 }
+        }
+    }
+}
+
+fn audit(identity: str,expected: str) -> u8 needs { Deadline,Crypto,std.sys.Host,std.Unsafe } fails { std.sys.IoError } {
     if identity.len != 194 || (expected != "1" && expected != "2" && expected != "unknown") { return 2 }
     let id = [0u8;97]
     if !unhex(identity,mut id[0..97]) || id[32] != 4 { return 3 }
@@ -75,19 +124,9 @@ fn audit(identity: str,expected: str) -> u8 needs { Crypto,std.sys.Host,std.Unsa
     if Crypto.random(0,mut nonce[0..16],16,2) != 0 { return 51 }
     let challenge: str = ""
     std.enc.push_hex(mut challenge,nonce[0..16],16)
-    std.sys.Stdio.write_out("$challenge\n")?
-    let buf = std.bytes.Bytes.new()
     let sig = [0u8;64]
-    loop {
-        if std.sys.Stdio.read_in(mut buf)? == 0 || buf.len() > 146 { return 54 }
-        let text = buf.to_str() ?? ""
-        if text.ends_with("\n") {
-            let line = text.trim()
-            if text != "$line\n" && text != "$line\r\n" { return 54 }
-            if !signature(line,mut sig[0..64]) { return 55 }
-            break
-        }
-    }
+    let status = reply(challenge,mut sig[0..64])?
+    if status != 0 { return status }
     let digest = [0u8;32]
     for g in [1u32,2u32] {
         let record = if g == 1 { "0>1:alpha:A" } else { "0>1:alpha:A/1>2:beta:B" }
@@ -104,9 +143,20 @@ fn audit(identity: str,expected: str) -> u8 needs { Crypto,std.sys.Host,std.Unsa
 }
 
 pub fn main() -> u8 {
-    provide { Crypto,std.sys.Host,std.Unsafe } {
+    provide { Deadline,Crypto,std.sys.Host,std.Unsafe } {
         let args = std.os.args()
         if args.len() != 3 || args[0] != "audit" { return 1 }
-        audit(args[1],args[2]) catch { std.sys.IoError { .. } => 62 }
+        let status = audit(args[1],args[2]) catch { std.sys.IoError { .. } => 62 }
+        let reason = match status {
+            0 => "Lab match only. Current decision unproved.",
+            58 => "Expected generation unknown.",
+            59 => "Conflicting generation.",
+            54 => "Missing or invalid reply frame.",
+            55 => "Malformed reply.",
+            57 => "Unauthenticated reply.",
+            _ => "Witness check unavailable.",
+        }
+        std.sys.Stdio.eprintln("Recovery held. $reason Reconnect and reconcile before release.")
+        status
     }
 }

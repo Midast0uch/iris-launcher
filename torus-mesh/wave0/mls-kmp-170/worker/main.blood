@@ -2,8 +2,6 @@ namespace kmpstage
 
 // Windows x64, disposable CT-41 only. JNI uses the documented function tables.
 extern service Native {
-    fn publish(@ptr old: [u16],@ptr dest: [u16],flags: u32) -> i32 = "MoveFileExW"
-    fn terminate(process: u64,status: u32) -> i32 = "TerminateProcess"
     fn last_error() -> u32 = "GetLastError"
     fn sha_open(mut h: u64,@ptr algo: [u16],provider: u64,flags: u32) -> i32 = "BCryptOpenAlgorithmProvider"
     fn sha_close(h: u64,flags: u32) -> i32 = "BCryptCloseAlgorithmProvider"

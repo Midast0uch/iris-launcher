@@ -11,7 +11,9 @@ historical controls and never run as part of the Home application.
 | [witness](witness/) | [v3.12 Windows control](evidence/recovery-v3.12.md) with a disposable credential and two signed decisions |
 | [continuity](continuity/) | [v3.11 signed recovery trial](evidence/recovery-v3.11.md) with fresh reader processes |
 | [proof](proof/) | Windows launcher, isolated Vault and host boundary tests |
-| [mls-kmp-170/worker](mls-kmp-170/worker/) | Current JNI inspection, receipt and restart tests |
+| [mls-kmp-170/worker](mls-kmp-170/worker/) | JNI inspection, receipts and [Windows recovery hold](evidence/ct47-windows-hold.md) |
+| [mac_observer](mac_observer/) | Windows public challenge verifier. A lab match grants no release authority. |
+| [mac_witness](mac_witness/) | Apple Silicon trial. See the [Mac handoff](../MAC-HANDOFF.md) for the original paired build. |
 | [bc-187/worker](bc-187/worker/) | Bouncy Castle comparison |
 | [up-probe](up-probe/) | Upstream Wire comparison and restart experiments |
 | [wire-probe](wire-probe/) | Earlier Wire proofs, including archive7a and native/source snapshots |

@@ -8,7 +8,7 @@ fn journal_mode(s: str) -> bool {
 }
 
 fn journal_file(name: str,create: bool) -> u64 needs { Native,std.sys.Host } {
-    let path = std.sys.utf8_to_utf16_nul("D:/IRIS/Torus-W0/w310/state/$name")
+    let path = std.sys.utf8_to_utf16_nul("D:/IRIS/Torus-W0/w312/ct47win/state/$name")
     Native.file(path.view_of(),if create { 1073741824 } else { 2147483648 },0,0,if create { 1 } else { 3 },128,0)
 }
 
@@ -138,7 +138,11 @@ fn journal_run(e: u64,b: u64,mode: str) -> u8 needs { Native,Java,std.Unsafe,std
         if failed(e) || replay != 0 { return 198 }
         return 0
     }
-    // Only a private sender copy advances here. The pending record stays intact.
+    // CT-47. Neither an absent decision nor a valid receipt proves that
+    // the sender has not already committed. This worker has no independent
+    // current checkpoint or scoped Vault grant. Hold before even merging
+    // a copy. Only the two negative diagnostics may exercise the candidate.
+    if mode != "jreject" && mode != "jrevoke" { return 208 }
     Java.action(table(e,63),e,sender,merge,0)
     if failed(e) || !matches_state(e,sender,pending,epoch,0,2) { return 199 }
     if mode == "jreject" {
@@ -151,20 +155,7 @@ fn journal_run(e: u64,b: u64,mode: str) -> u8 needs { Native,Java,std.Unsafe,std
     if mode == "jreject" { return 201 }
     let grant = TrialAuthority { device: 12, revision: 7, expiry: 200, unlocked: true, current: true, member: true, may_send: true, revoked: false }
     if !may_start(grant,100,7,12,true) { return 202 }
-    if mode == "jrevoke" { grant.revoked = true }
+    grant.revoked = true
     if !may_start(grant,101,7,12,true) { return 203 }
-    if mode != "jbefore" && mode != "jafter" { return 204 }
-    let stage = if mode == "jbefore" { "early.tmp" } else { "late.tmp" }
-    let saved = journal_write(e,b,stage,sender,reply)
-    if saved != 0 { return saved }
-    if mode == "jbefore" {
-        let _ = Native.terminate(Native.process(),211)
-        return 205
-    }
-    let from = std.sys.utf8_to_utf16_nul("D:/IRIS/Torus-W0/w310/state/late.tmp")
-    let dest = std.sys.utf8_to_utf16_nul("D:/IRIS/Torus-W0/w310/state/decision.bin")
-    // Same directory, write through, never replace an existing decision.
-    if Native.publish(from.view_of(),dest.view_of(),8) == 0 { return 206 }
-    let _ = Native.terminate(Native.process(),212)
-    207
+    204
 }

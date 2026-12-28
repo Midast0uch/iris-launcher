@@ -3,7 +3,7 @@ Package {
     version: "0.1.0"
     entry: "observer.main"
     ffi: Ffi {
-        symbols: ["BCryptGenRandom","BCryptOpenAlgorithmProvider","BCryptCloseAlgorithmProvider","BCryptHash","BCryptImportKeyPair","BCryptDestroyKey","BCryptVerifySignature","CryptDecodeObjectEx","CryptEncodeObjectEx"]
-        windows: Link { libs: ["bcrypt","crypt32"] }
+        symbols: ["BCryptGenRandom","BCryptOpenAlgorithmProvider","BCryptCloseAlgorithmProvider","BCryptHash","BCryptImportKeyPair","BCryptDestroyKey","BCryptVerifySignature","CryptDecodeObjectEx","CryptEncodeObjectEx","CreateTimerQueueTimer","DeleteTimerQueueTimer","GetTickCount64","ExitProcess","observer_timeout"]
+        windows: Link { libs: ["bcrypt","crypt32","kernel32"] }
     }
 }
