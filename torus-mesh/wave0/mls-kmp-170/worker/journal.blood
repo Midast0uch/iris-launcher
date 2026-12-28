@@ -2,13 +2,18 @@ namespace kmpstage
 
 // CT-45/46. One synthetic operation and a fixed pair in a private lab.
 // Receipt means the peer checkpoint was reopened. No live group promotion.
+fn journal_verification(s: str) -> bool {
+    s == "jverify" || s == "jprior" || s == "jround1" || s == "jround2" || s == "jreopen"
+}
+
 fn journal_mode(s: str) -> bool {
     s == "jseed" || s == "jreply" || s == "jbefore" || s == "jafter" ||
-        s == "jverify" || s == "jreject" || s == "jrevoke" || s == "jinspect"
+        journal_verification(s) || s == "jreject" || s == "jrevoke" || s == "jinspect" ||
+        s == "jreceipt" || s == "jlock"
 }
 
 fn journal_file(name: str,create: bool) -> u64 needs { Native,std.sys.Host } {
-    let path = std.sys.utf8_to_utf16_nul("D:/IRIS/Torus-W0/w312/ct47win/state/$name")
+    let path = std.sys.utf8_to_utf16_nul("D:/IRIS/Torus-W0/w312/ct38closed/state/$name")
     Native.file(path.view_of(),if create { 1073741824 } else { 2147483648 },0,0,if create { 1 } else { 3 },128,0)
 }
 
@@ -50,13 +55,11 @@ fn journal_load(e: u64,p: u64,name: str) -> u8 needs { Native,Java,std.Unsafe,st
 
 // These disposable groups have no application authority. Never return
 // this handle to a host, use it for ordinary traffic or authorize a grant.
-fn trial_restore(e: u64,b: u64,encoded: u64) -> u64 needs { Java,std.Unsafe } {
+fn trial_restore(e: u64,b: u64,encoded: u64,policy: u64) -> u64 needs { Java,std.Unsafe } {
+    if policy == 0 || encoded == 0 { return 0 }
     let maker = constant(e,b,"com/vitorpamplona/mls/group/MlsGroup","Companion","Lcom/vitorpamplona/mls/group/MlsGroup\x24Companion;")
-    let rules = constant(e,b,"com/vitorpamplona/mls/group/MlsGroupPolicy","Companion","Lcom/vitorpamplona/mls/group/MlsGroupPolicy\x24Companion;")
     let codec = constant(e,b,"com/vitorpamplona/mls/group/MlsGroupState","Companion","Lcom/vitorpamplona/mls/group/MlsGroupState\x24Companion;")
-    if maker == 0 || rules == 0 || codec == 0 { return 0 }
-    let policy = invoke(e,b,rules,"com/vitorpamplona/mls/group/MlsGroupPolicy\x24Companion","getPermissive","()Lcom/vitorpamplona/mls/group/MlsGroupPolicy;",[0u64])
-    if policy == 0 { return 0 }
+    if maker == 0 || codec == 0 { return 0 }
     let decoded = invoke(e,b,codec,"com/vitorpamplona/mls/group/MlsGroupState\x24Companion","decodeTls","([B)Lcom/vitorpamplona/mls/group/MlsGroupState;",[encoded])
     if decoded == 0 { return 0 }
     invoke(e,b,maker,"com/vitorpamplona/mls/group/MlsGroup\x24Companion","restore","(Lcom/vitorpamplona/mls/group/MlsGroupState;Lcom/vitorpamplona/mls/group/MlsGroupPolicy;)Lcom/vitorpamplona/mls/group/MlsGroup;",[decoded,policy])
@@ -71,18 +74,47 @@ fn stage_matches(e: u64,b: u64,g: u64,bytes: u64) -> bool needs { Java,std.Unsaf
     result != 0 && receipt_equal(e,b,frame(e,b,result),bytes)
 }
 
-fn journal_run(e: u64,b: u64,mode: str) -> u8 needs { Native,Java,std.Unsafe,std.sys.Host } {
+// Distinguish byte inequality from a JNI failure. Neither may authorize release.
+fn compare_candidate(e: u64,b: u64,candidate: u64,recorded: u64) -> u8 needs { Java,std.Unsafe } {
+    if candidate == 0 || recorded == 0 { return 210 }
+    let digest = lookup(e,b,"java/security/MessageDigest")
+    let equal = method(e,b,digest,"isEqual","([B[B)Z",true)
+    if equal == 0 { return 210 }
+    write(b+1024,candidate)
+    write(b+1032,recorded)
+    let same = Java.boolean(table(e,119),e,digest,equal,b+1024)
+    if failed(e) { return 210 }
+    if same == 1 { 0 } else { 209 }
+}
+
+fn journal_entry(mode: str) -> u8 needs { Native,Java,std.Unsafe,std.sys.Host } {
     // The runner creates this empty lock file once. No fallback to a new store.
     let lock = journal_file("writer.lock",false)
     if lock == 18446744073709551615 { return 185 }
     defer { let _ = Native.close(lock) }
+    let verifying = journal_verification(mode)
     let decision = journal_file("decision.bin",false)
     if decision != 18446744073709551615 {
         let _ = Native.close(decision)
-        if mode != "jverify" { return 186 }
+        if !verifying { return 186 }
     } else {
-        if Native.last_error() != 2 || mode == "jverify" { return 187 }
+        if Native.last_error() != 2 || verifying { return 187 }
     }
+    // Neither publication request has independent authorization. Preserve
+    // missing-record diagnostics without reading bytes or opening a JVM.
+    if mode == "jbefore" || mode == "jafter" {
+        for name in ["pending.bin","reply.bin"] {
+            let h = journal_file(name,false)
+            if h == 18446744073709551615 { return 184 }
+            let _ = Native.close(h)
+        }
+        return 208
+    }
+    run_provider(mode)
+}
+
+fn journal_run(e: u64,b: u64,mode: str) -> u8 needs { Native,Java,std.Unsafe,std.sys.Host } {
+    let verifying = journal_verification(mode)
     if mode == "jseed" { return welcome_trial(e,b,false,true,false,"seed") }
     let p = Native.alloc(64,65600)
     if p == 0 { return 182 }
@@ -110,41 +142,64 @@ fn journal_run(e: u64,b: u64,mode: str) -> u8 needs { Native,Java,std.Unsafe,std
             return 191
         }
         if Native.last_error() != 2 { return 192 }
-        let status = journal_load(e,p,"peer.bin")
-        if status != 0 { return status }
-        let peer = trial_restore(e,b,read(p+32))
-        if peer == 0 || !matches_state(e,peer,pending,epoch,0,2) || welcome_int(e,b,peer,group,"getLeafIndex") != 1 { return 193 }
-        let reply = invoke(e,b,peer,group,"encrypt","([B[BI)[B",[read(p+40),tag,0u64])
-        if reply == 0 { return 194 }
-        return journal_write(e,b,"reply.bin",peer,reply)
     }
     let status = journal_load(e,p,"pending.bin")
     if status != 0 { return status }
+    let encoded = read(p+32)
     let bytes = read(p+40)
-    let sender = trial_restore(e,b,read(p+32))
+    let reply = 0u64
+    let peer_record = 0u64
+    if mode != "jinspect" && mode != "jreply" {
+        let loaded = journal_load(e,p,"reply.bin")
+        if loaded != 0 { return loaded }
+        reply = read(p+40)
+        peer_record = read(p+32)
+        // Only confirmed inequality lets a reply reach private processing.
+        let comparison = compare_candidate(e,b,bytes,reply)
+        if comparison == 0 { return 217 }
+        if comparison != 209 { return comparison }
+    }
+    let policy = 0u64
+    let denial = 0u64
+    let receipts = mode != "jinspect"
+    let policy_status = quarantine_policy(e,b,receipts,mut policy,mut denial)
+    if policy_status != 0 { return policy_status }
+    if !inspection_denies(e,b,policy) { return 195 }
+    if receipts && welcome_int(e,b,policy,"com/vitorpamplona/mls/group/MlsGroupPolicy","getMaxMessageSize") != 8192 { return 195 }
+    let sender = trial_restore(e,b,encoded,policy)
     if sender == 0 || !matches_state(e,sender,pending,epoch,1,1) || !stage_matches(e,b,sender,bytes) { return 195 }
     if mode == "jinspect" { return 0 }
-    let loaded = journal_load(e,p,"reply.bin")
-    if loaded != 0 { return loaded }
-    let reply = read(p+40)
-    if mode == "jverify" {
+    if mode == "jreply" {
+        let peer_status = journal_load(e,p,"peer.bin")
+        if peer_status != 0 { return peer_status }
+        if !receipt_equal(e,b,bytes,read(p+40)) { return 209 }
+        let peer = trial_restore(e,b,read(p+32),policy)
+        if peer == 0 || !matches_state(e,peer,pending,epoch,0,2) || welcome_int(e,b,peer,group,"getLeafIndex") != 1 { return 193 }
+        let reply = invoke(e,b,peer,group,"encrypt","([B[BI)[B",[bytes,tag,0u64])
+        if reply == 0 { return 194 }
+        return journal_write(e,b,"reply.bin",peer,reply)
+    }
+    let scoped = mode == "jrevoke" || mode == "jlock" || mode == "jreceipt"
+    if verifying {
         let done = journal_load(e,p,"decision.bin")
         if done != 0 { return done }
         if !receipt_equal(e,b,reply,read(p+40)) { return 196 }
-        let final_group = trial_restore(e,b,read(p+32))
+        let final_group = trial_restore(e,b,read(p+32),policy)
         if final_group == 0 || !matches_state(e,final_group,pending,epoch,0,2) || welcome_int(e,b,final_group,group,"getLeafIndex") != 0 { return 197 }
-        write(b+1024,reply)
-        let replay = Java.object(table(e,36),e,final_group,decrypt,b+1024)
-        if failed(e) || replay != 0 { return 198 }
-        return 0
-    }
-    // CT-47. Neither an absent decision nor a valid receipt proves that
-    // the sender has not already committed. This worker has no independent
-    // current checkpoint or scoped Vault grant. Hold before even merging
-    // a copy. Only the two negative diagnostics may exercise the candidate.
-    if mode != "jreject" && mode != "jrevoke" { return 208 }
+        if !rejects_duplicate(e,b,final_group,decrypt,reply) { return 198 }
+    } else if mode != "jreject" && !scoped { return 91 }
+    // CT-44 diagnostic. Test the same synthetic grant before private
+    // staging and after the receipt. A restored handoff is never known unsent.
+    let grant = TrialAuthority { device: 12, revision: 7, expiry: 200, unlocked: true, current: true, member: true, may_send: true, revoked: false }
+    if scoped && (!policy_cases() || !current_grant(grant,100,7,12)) { return 202 }
+    // Only read-only diagnostics may advance this disposable copy.
+    // Verification modes keep the protected decision in the last slot.
     Java.action(table(e,63),e,sender,merge,0)
     if failed(e) || !matches_state(e,sender,pending,epoch,0,2) { return 199 }
+    // CT-47 negative control only. Serialize in the JVM before the genuine
+    // receipt advances the receiver state. Never store this earlier version.
+    let prior = if mode == "jprior" { saved_group(e,b,sender) } else { 0u64 }
+    if mode == "jprior" && prior == 0 { return 210 }
     if mode == "jreject" {
         let wrong = cstr(b+1200,"W0-ACK-1")
         Java.byte_region(table(e,208),e,tag,0,8,wrong)
@@ -152,10 +207,31 @@ fn journal_run(e: u64,b: u64,mode: str) -> u8 needs { Native,Java,std.Unsafe,std
     }
     let checked = verify_peer_reply(e,b,sender,decrypt,reply,bytes,tag)
     if checked != 0 { return checked }
+    if verifying {
+        // A rejected replay alone cannot link a decision to this sender.
+        let current = saved_group(e,b,sender)
+        let match_code = compare_candidate(e,b,current,read(p+32))
+        if mode == "jprior" {
+            if match_code != 0 { return 207 }
+            return compare_candidate(e,b,prior,read(p+32))
+        }
+        if mode == "jverify" || match_code != 0 { return match_code }
+        let lab = RestartLab { policy: policy, pending: pending, epoch: epoch, decrypt: decrypt }
+        return restart_trial(e,b,p,lab,mode,read(p+32),peer_record)
+    }
     if mode == "jreject" { return 201 }
-    let grant = TrialAuthority { device: 12, revision: 7, expiry: 200, unlocked: true, current: true, member: true, may_send: true, revoked: false }
-    if !may_start(grant,100,7,12,true) { return 202 }
-    grant.revoked = true
-    if !may_start(grant,101,7,12,true) { return 203 }
-    204
+    if mode == "jrevoke" { grant.revoked = true }
+    if mode == "jlock" { grant.unlocked = false }
+    if !current_grant(grant,101,7,12) { return if grant.revoked { 203 } else { 219 } }
+    if mode != "jreceipt" { return 204 }
+    // CT-45. Compare the intended and responding peer with the sender.
+    let peer_status = journal_load(e,p,"peer.bin")
+    if peer_status != 0 { return peer_status }
+    if !receipt_equal(e,b,bytes,read(p+40)) { return 209 }
+    let intended = trial_restore(e,b,read(p+32),policy)
+    let responding = trial_restore(e,b,peer_record,policy)
+    if !same_receipt_group(e,b,sender,intended,pending,epoch) ||
+        !same_receipt_group(e,b,sender,responding,pending,epoch) { return 218 }
+    // Even a genuine late receipt does not settle a prior handoff.
+    216
 }

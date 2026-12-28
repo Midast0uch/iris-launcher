@@ -383,6 +383,11 @@ fn probe() -> u8 needs { Native,Java,std.Unsafe,std.sys.Host } {
     if Native.info(token,29,mut isolated,4,mut used) == 0 || isolated != 1 { return 90 }
     let args = std.os.args()
     if args.len() != 2 || (!journal_mode(args[0]) && args[0] != "kmppolicy" && args[0] != "kmpecho" && args[0] != "kmpguard" && args[0] != "kmpreceipt" && args[0] != "kmpintent" && args[0] != "kmphold" && args[0] != "kmpcommit" && args[0] != "kmpwelcome" && args[0] != "kmpstage" && args[0] != "kmpseal" && args[0] != "kmpread") || args[1] != "0" { return 91 }
+    if journal_mode(args[0]) { return journal_entry(args[0]) }
+    run_provider(args[0])
+}
+
+fn run_provider(mode: str) -> u8 needs { Native,Java,std.Unsafe,std.sys.Host } {
     let jar0 = pinned_jar("D:/IRIS/Torus-W0/mls-kmp-170/lib/mls-jvm.jar","D67853E9140FC7C85AADF7EFBAA496770525B5F9215E771603DCBD43006A4B79")
     if jar0 == 0 { return 101 }
     defer { let _ = Native.close(jar0) }
@@ -416,7 +421,7 @@ fn probe() -> u8 needs { Native,Java,std.Unsafe,std.sys.Host } {
     let e = read(mem+8)
     let result = 97u8
     if Java.push(table(e,19),e,300) == 0 {
-        result = if !sources(e,mem+5120) { 105u8 } else if journal_mode(args[0]) { journal_run(e,mem+5120,args[0]) } else if args[0] == "kmpreceipt" { welcome_trial(e,mem+5120,false,true,false,"receipt") } else if args[0] == "kmpwelcome" || args[0] == "kmpcommit" { welcome_pair(e,mem+5120,args[0] == "kmpcommit") } else if args[0] == "kmpstage" { in_memory(e,mem+5120) } else { exercise(e,mem+5120,args[0]) }
+        result = if !sources(e,mem+5120) { 105u8 } else if journal_mode(mode) { journal_run(e,mem+5120,mode) } else if mode == "kmpreceipt" { welcome_trial(e,mem+5120,false,true,false,"receipt") } else if mode == "kmpwelcome" || mode == "kmpcommit" { welcome_pair(e,mem+5120,mode == "kmpcommit") } else if mode == "kmpstage" { in_memory(e,mem+5120) } else { exercise(e,mem+5120,mode) }
         let _ = Java.pop(table(e,20),e,0)
     } else { let _ = failed(e) }
     if Java.destroy(table(vm,3),vm) != 0 { return 98 }

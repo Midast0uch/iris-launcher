@@ -1,10 +1,12 @@
 # Torus Mesh Wave 0 handoff for Apple Silicon
 
-**27 December 2026 · v3.12 · T0.2.7b remains blocked.** The first Mac task is to link the existing Blood objects and run the credential-free probe. A successful probe establishes that the Mac can load the program and call two Apple services. It does not make the Mac an enrolled recovery device.
+**28 December 2026 · v3.12 · T0.2.7b remains blocked.** Link the existing Blood objects and run only the credential-free Mac probe. Success establishes that macOS can load the executable and call the Apple random number and SHA-256 services. Enrollment and independent recovery remain separate tests.
 
 ## Start the new chat
 
-Open the extracted **Torus-Wave0-Mac** folder as a local Codex workspace on the Mac. The folder contains this document under `torus-mesh/`, a checksum manifest and the original `TorusMac-W0.zip`. Keep the inner ZIP closed until verification. The Mac needs no Windows drive, MCM database, remote desktop session, Git credentials or Blood download for this first check.
+Open the Mac's Downloads folder in a local Codex session with access to the new **Torus-Wave0-Mac.zip**. Verify its SHA-256 against the value supplied separately by the owner. Extract into a fresh directory. Keep the inner ZIP closed until verification. The Mac needs no Windows drive, MCM database, remote desktop session, Git credentials or Blood download for this first check.
+
+The extracted folder contains the complete published Torus subtree, `REVISION.txt`, `SHA256SUMS` and `TorusMac-W0.zip`. The revision file identifies the Home commit and Git tree. The inner archive has updated notes and checksums. Its four Blood sources and 33 Apple Silicon object files are unchanged from 27 December.
 
 Paste this into the new chat, including the outer ZIP hash supplied separately by the Windows chat if the archive is available.
 
@@ -14,15 +16,15 @@ If the chat only sees this Markdown file, open the extracted folder in a local c
 
 ## Read in this order
 
-1. [Maintenance and safety rules](AGENTS.md) and [project overview](README.md).
-2. [Requirements](requirements.md) including D85–99 and REQ-41 AC47–61. Then [design](design.md) including CT-46 through CT-52. Then [tasks](tasks.md) at T0.2.7b.
-3. [Wave 0 inventory](wave0/README.md), [rollback evidence](wave0/evidence/recovery-v3.11.md) and [Windows witness evidence](wave0/evidence/recovery-v3.12.md).
+1. Verify the outer manifest from the extracted root. Read `REVISION.txt`, [maintenance and safety rules](AGENTS.md) and [project overview](README.md).
+2. [Requirements](requirements.md) including REQ-41 AC30–61. Then [design](design.md) including CT-38 through CT-52. Then [tasks](tasks.md) at T0.2.7b.
+3. [Wave 0 inventory](wave0/README.md), [original rollback](wave0/evidence/recovery-v3.10.md), [signed decisions](wave0/evidence/recovery-v3.11.md), [Windows witness](wave0/evidence/recovery-v3.12.md) and the evidence linked below.
 4. [Mac trial notes](wave0/mac_witness/README.md), [manifest](wave0/mac_witness/package.blood), [commands](wave0/mac_witness/main.blood), [Apple provider](wave0/mac_witness/apple.blood) and [ledger](wave0/mac_witness/store.blood).
 5. [Windows observer](wave0/mac_observer/main.blood) and [its manifest](wave0/mac_observer/package.blood) for the later two-device check. The [personal guides](guides/README.md) explain the project in plain language.
 
 ## What the owner is building
 
-Torus is a private messaging engine that can operate without IRIS Home, Voice, a cloud account or a particular relay. Home owns the maintained source at `iris-launcher/torus-mesh/`. The PC snapshot was staged locally. This transfer contains the Torus subtree without Git history. Keep changes reviewable for return to Home. Never treat the extracted copy as a second maintained specification.
+Torus is a private messaging engine designed to work without IRIS Home, Voice, a cloud account or a particular relay. Home owns the maintained source at `iris-launcher/torus-mesh/` on branch `torus-wave0-mac`. This transfer contains that subtree without Git history. Keep changes reviewable for return to Home. Never treat the extracted copy as a second maintained specification.
 
 Think of the Mac as a separate keeper of numbered receipts. A real signature proves who signed a receipt. An older receipt can still be genuine. The missing proof is that the receipt is the latest authorized decision, even after a restore.
 
@@ -30,35 +32,40 @@ Keep both persona secrets in the original network-denied Vault. Only Core holds 
 
 ## Evidence at departure
 
-- Windows reproduced rollback at CT-46. The Windows-only CT-50 fixture tested two signed decisions, eight reservation attempts with one write, and forced exit 85 after flush. Retry returned 42 with an unchanged 392-byte ledger. A scripted expectation detected a stale answer. Joint rollback was also scripted.
+- [Windows restart](wave0/evidence/ct38-windows-restart.md) covered 92 launcher calls in the final build. Two disposable participants exchanged encrypted test messages both ways across process exits at epoch 2. Reopening rejected duplicates, mixed halves and incomplete rounds. Both participants ran on one PC. No real unlock, OS reboot, epoch advance or two-device delivery was verified.
+- [Locked recovery](wave0/evidence/ct44-windows-locked.md) stops publication before opening the provider. [Storage controls](wave0/evidence/ct46-windows-storage.md) covered 48 calls. The following [receipt build](wave0/evidence/ct45-windows-receipts.md) covered 74 calls and refused local echoes before MLS processing. A genuine receipt proves possession only. Compare builds separately.
+- [Decision matching](wave0/evidence/ct47-windows-binding.md), [exact candidate comparison](wave0/evidence/ct47-windows-candidate.md) and [writer contention](wave0/evidence/ct47-windows-contention.md) established local checks. Two previously published copies still matched locally. Do not use a successful diagnostic as permission to retry.
+- The [Windows witness](wave0/evidence/ct50-windows-repeat.md) reserved once in each eight-process race. Its [retained comparison](wave0/evidence/ct50-windows-continuity.md) detected either side rewinding alone. [Five replayed answers](wave0/evidence/ct50-windows-replay.md) failed fresh challenges. When both sides rewound together, the old history still matched. Recovery stayed on hold.
 - Blood 0.0.21 revision 8cbab21a passed checking for the Mac package. Windows could not link Apple's frameworks. Clang 23.1.7 compiled all 33 emitted modules into arm64 Mach-O objects. The Mac link and runtime remain unverified.
-- The separate Windows Blood observer accepted synthetic signatures for both generations and 25 additional trials. It rejected stale challenges and changed identities. Its expected generation is supplied by the operator. The Mac has not yet answered a Windows challenge.
+- The [Windows observer for the Mac](wave0/evidence/ct47-windows-hold.md#separate-public-observer) is separate from the Windows witness. It uses TRS50M01, a 60-second input deadline and an operator-supplied expected generation. It has only received synthetic replies. Never transfer the Windows TRS50V02 ledger or fixture key to the Mac.
 - The owner reports an M-series Mac with developer tools. Verify the OS, SDK and compiler locally. No app signing profile, dedicated Keychain group, disposable witness credential or independent rollback reference has been verified. Remote access was unreliable. Local execution is sufficient.
 
 ## First Mac check
 
 Use the outer folder as the working directory. The Windows D: lab paths stay on Windows. Use a fresh local Mac build directory outside the source tree for the requested native trial. Keep downloads and installs out of this step. Stop on any mismatch or failed command. Inspect errors before retrying. Do not overwrite an earlier build.
 
-First verify the outer ZIP against the hash in the original chat. Then check the extracted files and installed tools. If macOS offers to install developer tools, stop before accepting.
+Verify the outer ZIP before extraction. Run these checks from the extracted root. Stop on any failure. If macOS offers to install developer tools, stop before accepting.
 
 ```sh
 shasum -a 256 -c SHA256SUMS
+cat REVISION.txt
 uname -m
 sw_vers -productVersion
 xcode-select -p
 xcrun --sdk macosx --show-sdk-path
+xcrun --sdk macosx --show-sdk-version
 xcrun clang --version
 shasum -a 256 TorusMac-W0.zip
 ```
 
 Require arm64 and macOS 15 or newer. The inner ZIP SHA-256 must be
-`d2f87e28d0f93cef602543324a7eba3a9e346ad3ee03a1bca1e5c5f9b09c4988`.
+`ea22e2a2438fce4d0c55b4c9c22e607fef9f970f3751c82ecba71106a4eb1a35`.
 
 In the same shell, run the following only after those checks pass. It uses the existing developer tools. The trial README assumes extraction directly into Downloads. This bundle uses a fresh directory instead.
 
 ```sh
 root="$PWD" &&
-lab="$(mktemp -d "$root/mac-probe.XXXXXXXX")" &&
+lab="$(mktemp -d "${TMPDIR:-/tmp}/torus-probe.XXXXXXXX")" &&
 ditto -x -k "$root/TorusMac-W0.zip" "$lab" &&
 cd "$lab/TorusMac-W0" &&
 shasum -a 256 -c SHA256SUMS &&
@@ -67,14 +74,15 @@ cmp source/package.blood "$root/torus-mesh/wave0/mac_witness/package.blood" &&
 cmp source/apple.blood "$root/torus-mesh/wave0/mac_witness/apple.blood" &&
 cmp source/store.blood "$root/torus-mesh/wave0/mac_witness/store.blood" &&
 test "$(find arm64 -type f -name '*.o' | wc -l | tr -d ' ')" = 33 &&
-test ! -e witness &&
+test ! -e witness && test ! -e torus-witness &&
 xcrun clang -arch arm64 -mmacosx-version-min=15.0 arm64/*.o -framework Security -framework CoreFoundation -o witness &&
 file witness &&
 shasum -a 256 witness &&
-./witness probe
+./witness probe &&
+test ! -e torus-witness
 ```
 
-Expected exit 0 and `Apple RNG and SHA-256 available. No credential created.` Record the actual exit, binary SHA-256, OS, SDK, compiler, time and sanitized output. Verify no ledger was created. Preserve diagnostics if linking fails. Never bypass Gatekeeper or weaken signing, sandbox, Keychain or privacy controls.
+Expected exit 0 and `Apple RNG and SHA-256 available. No credential created.` Report the Home revision, manifest counts, actual probe exit, binary SHA-256, OS, SDK, compiler, time, sanitized output and whether `torus-witness/` appeared. If the probe fails, check that directory separately. Preserve diagnostics if linking fails. Never bypass Gatekeeper or weaken signing, sandbox, Keychain or privacy controls.
 
 ## Next gates
 
@@ -85,4 +93,6 @@ Expected exit 0 and `Apple RNG and SHA-256 available. No credential created.` Re
 
 ## What stays on Windows
 
-The matching observer remains at `D:\IRIS\Torus-W0\w312\mac-observer-win\worker\observer.exe`. Its expected SHA-256 is `14AAC579D9CAB41911940E5365F0FE217EBD3270F20E08FF96D99F2800A267A5`. Keep the Windows lab, original Vault, both persona keys, MCM, developer caches and Windows binaries there. Only the single outer ZIP needs to cross to the Mac.
+The matching observer is `D:\IRIS\Torus-W0\w312\observe-ff04f33d448b47068934b0691f8f5787\bounded\observer.exe`. Its expected SHA-256 is `67B71125194B72C6D848043C9522EB131D1FA4102309093939C98F9246F5C907`. Keep the Windows lab, original Vault, both persona keys, MCM, developer caches and Windows binaries there. Only the single outer ZIP needs to cross to the Mac.
+
+The owner plans a Windows restart. A separate pre-restart check on `ct38closed/preboot-20261228` returned 186 for `jafter` and 0 twice for `jreopen`. The 11 files were unchanged and both processes exited. These three calls are separate from the 92 above. The Windows agent can compare a fresh copy after reboot using the local handoff pin. Preserve the original evidence. To count a formal CT-38 reboot, establish the boot boundary, cold locked state, fresh authorized unlock and continuing traffic. A normal restart alone earns no qualification.

@@ -22,7 +22,8 @@ Expected output after verification is
 `Apple RNG and SHA-256 available. No credential created.`
 Alternatively, build the four source files together using the verified
 Blood 0.0.21 toolchain on Apple Silicon with `blood build -o witness`.
-The Windows verifier is a separate package in [mac_observer](../mac_observer/).
+The Windows verifier is a separate package in the source snapshot at
+`torus-mesh/wave0/mac_observer/`. The Mac probe needs no Windows process.
 
 ## Stop before creating a key
 
@@ -53,8 +54,9 @@ of the public identity and the expected generation on the observer side.
    11. A changed candidate returns 41. A competing lock returns 32.
 3. Run `observer.exe audit ID 1` on Windows. Give the displayed challenge to
    `read ID CHALLENGE` on the Mac. Return only the hex signature to the same
-   waiting process. Close the observer on interruption. There is no read
-   deadline. Never reuse a challenge. A pending read returns 63.
+   waiting process. The current Windows observer starts a 60-second input
+   timer before displaying the challenge. After timeout or interruption,
+   keep the records and start a fresh challenge. A pending read returns 63.
 4. Repeat with `reserve2 ID beta-B` then `interrupt ID beta-B` to force exit
    85 after sync. Retry `next ID beta-B` and expect 42, no added bytes.
    The expected sizes are 178, 251, 324, 397 and 470 bytes. Check the
@@ -75,7 +77,10 @@ aarch64-apple-darwin. Clang compiled all 33 to Mach-O arm64 objects.
 The object set defines main and has no unresolved Blood symbols.
 No Mac execution or device qualification is claimed by this record.
 
-Windows observer SHA-256
+The current Windows observer has SHA-256
+`67B71125194B72C6D848043C9522EB131D1FA4102309093939C98F9246F5C907`.
+It reports a hold even when the supplied generation matches. The
+original Windows observer used for the December 27 tests had SHA-256
 `14AAC579D9CAB41911940E5365F0FE217EBD3270F20E08FF96D99F2800A267A5`.
 Synthetic Windows signatures for both generations passed, including
 25 additional trials. Altered identities and stale challenges failed.

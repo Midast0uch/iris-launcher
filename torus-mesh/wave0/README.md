@@ -8,10 +8,10 @@ historical controls and never run as part of the Home application.
 | Folder | Role |
 | --- | --- |
 | [freshness](freshness/) | Historical file comparison and writer race |
-| [witness](witness/) | [v3.12 Windows control](evidence/recovery-v3.12.md) with a disposable credential and two signed decisions |
+| [witness](witness/) | [v3.12 Windows control](evidence/recovery-v3.12.md), [separate stores](evidence/ct50-windows-repeat.md), [signed checkpoint comparison](evidence/ct50-windows-continuity.md) and [replayed replies](evidence/ct50-windows-replay.md) |
 | [continuity](continuity/) | [v3.11 signed recovery trial](evidence/recovery-v3.11.md) with fresh reader processes |
 | [proof](proof/) | Windows launcher, isolated Vault and host boundary tests |
-| [mls-kmp-170/worker](mls-kmp-170/worker/) | JNI inspection, receipts and [Windows recovery hold](evidence/ct47-windows-hold.md) |
+| [mls-kmp-170/worker](mls-kmp-170/worker/) | JNI inspection, receipts, [Windows recovery hold](evidence/ct47-windows-hold.md), [decision matching](evidence/ct47-windows-binding.md) and [exact candidate comparison](evidence/ct47-windows-candidate.md) |
 | [mac_observer](mac_observer/) | Windows public challenge verifier. A lab match grants no release authority. |
 | [mac_witness](mac_witness/) | Apple Silicon trial. See the [Mac handoff](../MAC-HANDOFF.md) for the original paired build. |
 | [bc-187/worker](bc-187/worker/) | Bouncy Castle comparison |
@@ -19,6 +19,23 @@ historical controls and never run as part of the Home application.
 | [wire-probe](wire-probe/) | Earlier Wire proofs, including archive7a and native/source snapshots |
 | [provider](provider/) and [callbacks](callbacks/) | Earlier signing and binding trials |
 | [reference](reference/) | Historical compatibility control using the installed Python C API. Exclude from runtime and independent builds. |
+
+## Windows recovery at 7b
+
+The [Windows recovery review](evidence/windows-boundaries.md) describes the
+earlier evidence. Follow the individual build records for later trials.
+
+- [Writer contention](evidence/ct47-windows-contention.md) and
+  [interrupted storage](evidence/ct46-windows-storage.md) cover unavailable
+  files, incomplete records and competing processes.
+- [Locked recovery](evidence/ct44-windows-locked.md) and
+  [receipt handling](evidence/ct45-windows-receipts.md) distinguish
+  inspection, a peer's possession of a frame and permission to release it.
+- [Closed-process restart](evidence/ct38-windows-restart.md) checks two
+  synthetic participants across repeated launches on one PC. Keep the
+  OS reboot, fresh Vault authorization and independent device checks open.
+
+## Build inputs
 
 Keep external inputs separate. Several Windows fixtures use absolute paths
 on D: to restrict loading. The proof launcher depends on the previously

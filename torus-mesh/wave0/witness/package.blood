@@ -3,7 +3,7 @@ Package {
     version: "0.2.0"
     entry: "witness.main"
     ffi: Ffi {
-        symbols: ["GetCurrentProcess","TerminateProcess","BCryptGenRandom","CreateFileW","ReadFile","CloseHandle","WriteFile","FlushFileBuffers","LocalAlloc","LocalFree","CryptProtectData","CryptUnprotectData","WriteFile","ReadFile","BCryptOpenAlgorithmProvider","BCryptCloseAlgorithmProvider","BCryptHash","BCryptGenerateKeyPair","BCryptFinalizeKeyPair","BCryptExportKey","BCryptImportKeyPair","BCryptExportKey","BCryptImportKeyPair","BCryptDestroyKey","BCryptSignHash","BCryptVerifySignature"]
+        symbols: ["GetModuleFileNameW","GetCurrentProcess","TerminateProcess","BCryptGenRandom","CreateFileW","ReadFile","CloseHandle","WriteFile","FlushFileBuffers","LocalAlloc","LocalFree","CryptProtectData","CryptUnprotectData","WriteFile","ReadFile","BCryptOpenAlgorithmProvider","BCryptCloseAlgorithmProvider","BCryptHash","BCryptGenerateKeyPair","BCryptFinalizeKeyPair","BCryptExportKey","BCryptImportKeyPair","BCryptExportKey","BCryptImportKeyPair","BCryptDestroyKey","BCryptSignHash","BCryptVerifySignature"]
         windows: Link { libs: ["kernel32","bcrypt","crypt32"] }
     }
 }

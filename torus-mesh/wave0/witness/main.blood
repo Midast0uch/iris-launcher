@@ -2,6 +2,7 @@ namespace witness
 
 // Windows x64 CT-50 synthetic fixture. This is not a Vault or a live service.
 extern service Trial {
+    fn image(module: u64,@ptr mut path: [u16],size: u32) -> u32 = "GetModuleFileNameW"
     fn process() -> u64 = "GetCurrentProcess"
     fn terminate(process: u64,status: u32) -> i32 = "TerminateProcess"
     fn random(alg: u64,@ptr mut data: [u8],len: u32,flags: u32) -> i32 = "BCryptGenRandom"
@@ -33,8 +34,21 @@ extern service Cng {
     fn verify(key: u64,pad: u64,@ptr digest: [u8],n: u32,@ptr sig: [u8],size: u32,flags: u32) -> i32 = "BCryptVerifySignature"
 }
 
+// Each disposable copy has its own ledger beside the running image. Neither
+// the working directory nor an argument selects the files or audit worker.
+fn lab_root() -> str needs { Trial } {
+    let path = [0u16;512]
+    let n = Trial.image(0,mut path[0..512],512)
+    if n == 0 || n >= 512 { return "" }
+    let image = std.sys.utf16_slice_to_utf8(path[0..n.to_u64()]) catch { std.sys.Utf16Invalid { .. } => return "" }
+    if !image.starts_with("D:\\IRIS\\Torus-W0\\w312\\ct50-repeat-") { return "" }
+    (try std.text.strip_suffix(image,"\\witness.exe")).ok() ?? ""
+}
+
 fn acquire(name: str,create: bool,writable: bool) -> u64 needs { Trial,std.sys.Host } {
-    let path = std.sys.utf8_to_utf16_nul("D:/IRIS/Torus-W0/w312/round2/$name.bin")
+    let root = lab_root()
+    if root.len == 0 { return 18446744073709551615 }
+    let path = std.sys.utf8_to_utf16_nul("$root\\$name.bin")
     Trial.file(path.view_of(),if writable { 3221225472 } else { 2147483648 },0,0,if create { 1 } else { 3 },128,0)
 }
 
@@ -101,8 +115,8 @@ fn reopen(alg: u64,mut key: u64) -> bool needs { Cng,Trial,std.sys.Host,std.Unsa
     len == 104 && Cng.import_secret(alg,0,kind.view_of(),mut key,out[1],104,0) == 0
 }
 
-fn pin_key(alg: u64,mut key: u64) -> bool needs { Cng,Trial,std.sys.Host } {
-    let h = acquire("public",false,false)
+fn pin_key(alg: u64,observer: bool,mut key: u64) -> bool needs { Cng,Trial,std.sys.Host } {
+    let h = acquire(if observer { "observer\\public" } else { "public" },false,false)
     if h == 18446744073709551615 { return false }
     defer { let _ = Trial.close(h) }
     let data = [0u8;73]
@@ -129,6 +143,25 @@ fn signed(hash: u64,key: u64,pin: u64,g: u32,nonce: str,mut sig: [u8]) -> bool n
     Cng.verify(pin,0,digest[0..32],32,sig,64,0) == 0
 }
 
+// Both sides check the entire fixed chain, including the reservation
+// before each decision. A count alone cannot identify an operation.
+fn inspect_ledger(h: u64,hash: u64,pin: u64,mut entries: u32) -> u8 needs { Trial,Cng } {
+    let data = [0u8;393]
+    let n = 0u32
+    if Trial.read(h,mut data[0..393],393,mut n,0) == 0 || (n != 8 && n != 104 && n != 200 && n != 296 && n != 392) { return 34 }
+    let tag: [u8] = "TRS50V02"
+    for i in 0..8 { if data[i] != tag[i] { return 35 } }
+    entries = (n-8)/96
+    let record = [0u8;96]
+    for i in 0..entries.to_u64() {
+        let offset = 8+i*96
+        if !commitment(hash,i.to_u32()/2+1,if i%2 == 0 { "reserve" } else { "final" },mut record[0..32]) { return 36 }
+        for j in 0..32 { if record[j] != data[offset+j] { return 37 } }
+        if Cng.verify(pin,0,record[0..32],32,data[offset+32..offset+96],64,0) != 0 { return 38 }
+    }
+    0
+}
+
 fn act(alg: u64,hash: u64,op: str,arg: str) -> u8 needs { Cng,Trial,std.sys.Host,std.Unsafe } fails { std.sys.IoError } {
     let query = op == "read" || op == "old"
     let reserve = op == "reserve1" || op == "reserve2"
@@ -137,23 +170,14 @@ fn act(alg: u64,hash: u64,op: str,arg: str) -> u8 needs { Cng,Trial,std.sys.Host
     if h == 18446744073709551615 { return 32 }
     defer { let _ = Trial.close(h) }
     let pin = 0u64
-    if !pin_key(alg,mut pin) { return 33 }
+    if !pin_key(alg,false,mut pin) { return 33 }
     defer { let _ = Cng.destroy(pin) }
-    let data = [0u8;393]
-    let n = 0u32
-    if Trial.read(h,mut data[0..393],393,mut n,0) == 0 || (n != 8 && n != 104 && n != 200 && n != 296 && n != 392) { return 34 }
-    let tag: [u8] = "TRS50V02"
-    for i in 0..8 { if data[i] != tag[i] { return 35 } }
-    let entries = (n-8)/96
+    let entries = 0u32
+    let status = inspect_ledger(h,hash,pin,mut entries)
+    if status != 0 { return status }
     let current = entries/2
     let pending = entries%2 != 0
     let record = [0u8;96]
-    for i in 0..entries.to_u64() {
-        let offset = 8+i*96
-        if !commitment(hash,i.to_u32()/2+1,if i%2 == 0 { "reserve" } else { "final" },mut record[0..32]) { return 36 }
-        for j in 0..32 { if record[j] != data[offset+j] { return 37 } }
-        if Cng.verify(pin,0,record[0..32],32,data[offset+32..offset+96],64,0) != 0 { return 38 }
-    }
     let wanted = if op == "first" || op == "reserve1" { 1u32 } else { 2u32 }
     if !query {
         if (wanted == 1 && arg != "alpha-A") || (wanted == 2 && arg != "beta-B") { return 41 }
@@ -190,17 +214,28 @@ fn act(alg: u64,hash: u64,op: str,arg: str) -> u8 needs { Cng,Trial,std.sys.Host
     if reserve { 12 } else { 10 }
 }
 
-// The observer uses the public pin only. The expected generation comes
-// from the experiment plan, never from the responding process.
-fn audit(alg: u64,hash: u64,mode: str) -> u8 needs { Trial,Cng,std.sys.Host } fails { std.sys.IoError } {
-    let pin = 0u64
-    if !pin_key(alg,mut pin) { return 50 }
-    defer { let _ = Cng.destroy(pin) }
+fn verify_reply(hash: u64,pin: u64,challenge: str,sig: [u8],mut observed: u32) -> u8 needs { Trial,Cng } {
+    let digest = [0u8;32]
+    observed = 0
+    for g in [1u32,2u32] {
+        if !commitment(hash,g,challenge,mut digest[0..32]) { return 56 }
+        let status = Cng.verify(pin,0,digest[0..32],32,sig,64,0)
+        if status == 0 { observed = g }
+        // Only STATUS_INVALID_SIGNATURE (0xC000A000) counts as a mismatch.
+        else if status != -1073700864 { return 68 }
+    }
+    if observed == 0 { return 57 }
+    0
+}
+
+fn challenge_witness(hash: u64,pin: u64,mode: str,expected: u32) -> u8 needs { Trial,Cng,std.sys.Host } fails { std.sys.IoError } {
     let nonce = [0u8;16]
     if Trial.random(0,mut nonce[0..16],16,2) != 0 { return 51 }
     let challenge: str = ""
     std.enc.push_hex(mut challenge,nonce[0..16],16)
-    let cmd = std.sys.command("D:/IRIS/Torus-W0/w312/round2/worker/witness.exe")
+    let root = lab_root()
+    if root.len == 0 { return 50 }
+    let cmd = std.sys.command("$root\\witness.exe")
     std.sys.arg(mut cmd,if mode == "stale" || mode == "joint" { "old" } else { "read" })
     std.sys.arg(mut cmd,challenge)
     std.sys.timeout(mut cmd,5000000000u64)
@@ -213,13 +248,9 @@ fn audit(alg: u64,hash: u64,mode: str) -> u8 needs { Trial,Cng,std.sys.Host } fa
     let sig = [0u8;64]
     let count = std.enc.hex_decode(out.stdout,mut sig[0..64]) catch { std.Malformed { at } => 0 }
     if count != 64 { return 55 }
-    let digest = [0u8;32]
     let observed = 0u32
-    for g in [1u32,2u32] {
-        if !commitment(hash,g,challenge,mut digest[0..32]) { return 56 }
-        if Cng.verify(pin,0,digest[0..32],32,sig[0..64],64,0) == 0 { observed = g }
-    }
-    if observed == 0 { return 57 }
+    let status = verify_reply(hash,pin,challenge,sig[0..64],mut observed)
+    if status != 0 { return status }
     std.sys.Stdio.write_out("authenticated=$observed\n")?
     if mode == "unknown" { return 58 }
     // Both views select generation one. A matching stale view is insufficient.
@@ -227,9 +258,43 @@ fn audit(alg: u64,hash: u64,mode: str) -> u8 needs { Trial,Cng,std.sys.Host } fa
         if observed != 1 { return 66 }
         return 58
     }
-    let expected = if mode == "one" { 1u32 } else { 2u32 }
     if observed != expected { return 59 }
+    if mode == "replay" {
+        // Reuse only this authenticated reply. No second child or caller input.
+        if Trial.random(0,mut nonce[0..16],16,2) != 0 { return 51 }
+        let fresh: str = ""
+        std.enc.push_hex(mut fresh,nonce[0..16],16)
+        if fresh == challenge { return 69 }
+        let replay = verify_reply(hash,pin,fresh,sig[0..64],mut observed)
+        if replay == 57 { return 67 }
+        if replay == 0 { return 70 }
+        return replay
+    }
+    // Even an exact match can be a joint rewind on this PC.
+    if mode == "retained" { return 58 }
     0
+}
+
+fn audit(alg: u64,hash: u64,mode: str) -> u8 needs { Trial,Cng,std.sys.Host } fails { std.sys.IoError } {
+    let pin = 0u64
+    let retained = mode == "retained" || mode == "replay"
+    if !pin_key(alg,retained,mut pin) { return 50 }
+    defer { let _ = Cng.destroy(pin) }
+    if !retained {
+        // Historical controls use an expectation from the experiment plan.
+        return challenge_witness(hash,pin,mode,if mode == "one" { 1u32 } else { 2u32 })?
+    }
+    // Only signed public records live under observer. Never fall back to the
+    // responder's pin or ledger if the observer lost its own checkpoint.
+    let h = acquire("observer\\ledger",false,false)
+    if h == 18446744073709551615 { return 32 }
+    defer { let _ = Trial.close(h) }
+    let entries = 0u32
+    let status = inspect_ledger(h,hash,pin,mut entries)
+    if status != 0 { return status }
+    if entries == 0 || entries%2 != 0 { return 63 }
+    std.sys.Stdio.write_out("retained=${entries/2}\n")?
+    challenge_witness(hash,pin,mode,entries/2)?
 }
 
 fn run(args: Vec<str>) -> u8 needs { Trial,Cng,std.sys.Host,std.Unsafe } fails { std.sys.IoError } {
@@ -244,6 +309,21 @@ fn run(args: Vec<str>) -> u8 needs { Trial,Cng,std.sys.Host,std.Unsafe } fails {
     if args.len() == 1 && args[0] == "enroll" { return enroll(alg) }
     if args.len() != 2 { return 1 }
     if args[0] == "audit" {
+        if args[1] == "retained" || args[1] == "replay" {
+            let status = audit(alg,hash,args[1])?
+            let reason = match status {
+                58 => "Local records agree. Independent continuity is unproved.",
+                59 => "The signed decisions disagree.",
+                63 => "The retained decision is incomplete.",
+                67 => "The prior reply failed the fresh challenge.",
+                68 => "Signature verification failed inside the provider.",
+                69 => "The new challenge repeated the previous challenge.",
+                70 => "The prior reply unexpectedly passed the fresh challenge.",
+                _ => "A signed checkpoint or witness reply could not be verified.",
+            }
+            std.sys.Stdio.eprintln("Recovery held. $reason Keep both records.")
+            return status
+        }
         if args[1] != "one" && args[1] != "two" && args[1] != "unknown" && args[1] != "stale" && args[1] != "joint" { return 3 }
         return audit(alg,hash,args[1])?
     }

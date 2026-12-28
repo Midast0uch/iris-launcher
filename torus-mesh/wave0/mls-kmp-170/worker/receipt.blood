@@ -12,6 +12,40 @@ fn receipt_equal(e: u64,b: u64,left: u64,right: u64) -> bool needs { Java,std.Un
     !failed(e) && same == 1
 }
 
+// CT-45 two-member fixture. Compare public membership from independently
+// reopened copies. Neither an index nor an account label identifies a key.
+fn receipt_leaf_key(e: u64,b: u64,members: u64,index: u64) -> u64 needs { Java,std.Unsafe } {
+    let entry = invoke(e,b,members,"java/util/List","get","(I)Ljava/lang/Object;",[index])
+    if entry == 0 { return 0 }
+    let number = invoke(e,b,entry,"kotlin/Pair","getFirst","()Ljava/lang/Object;",[0u64])
+    if welcome_int(e,b,number,"java/lang/Integer","intValue") != index.to_i32() { return 0 }
+    let leaf = invoke(e,b,entry,"kotlin/Pair","getSecond","()Ljava/lang/Object;",[0u64])
+    if leaf == 0 { return 0 }
+    invoke(e,b,leaf,"com/vitorpamplona/mls/tree/LeafNode","getSignatureKey","()[B",[0u64])
+}
+
+fn same_receipt_group(e: u64,b: u64,sender: u64,peer: u64,pending: u64,epoch: u64) -> bool needs { Java,std.Unsafe } {
+    if peer == 0 || !matches_state(e,peer,pending,epoch,0,2) { return false }
+    if Java.push(table(e,19),e,96) != 0 { return false }
+    defer { let _ = Java.pop(table(e,20),e,0) }
+    let owner = "com/vitorpamplona/mls/group/MlsGroup"
+    if welcome_int(e,b,sender,owner,"getLeafIndex") != 0 || welcome_int(e,b,peer,owner,"getLeafIndex") != 1 { return false }
+    let left = invoke(e,b,sender,owner,"getGroupId","()[B",[0u64])
+    let right = invoke(e,b,peer,owner,"getGroupId","()[B",[0u64])
+    if !receipt_equal(e,b,left,right) { return false }
+    let a = invoke(e,b,sender,owner,"members","()Ljava/util/List;",[0u64])
+    let z = invoke(e,b,peer,owner,"members","()Ljava/util/List;",[0u64])
+    if welcome_int(e,b,a,"java/util/List","size") != 2 || welcome_int(e,b,z,"java/util/List","size") != 2 { return false }
+    for i in 0..2 {
+        let expected = invoke(e,b,sender,owner,"memberIdentity","(I)[B",[i])
+        let actual = invoke(e,b,peer,owner,"memberIdentity","(I)[B",[i])
+        if !receipt_equal(e,b,expected,actual) { return false }
+        let key = receipt_leaf_key(e,b,a,i)
+        if !receipt_equal(e,b,key,receipt_leaf_key(e,b,z,i)) { return false }
+    }
+    true
+}
+
 fn peer_receipt(e: u64,b: u64,original: u64,candidate: u64,bytes: u64) -> u8 needs { Java,std.Unsafe } {
     let group = "com/vitorpamplona/mls/group/MlsGroup"
     let state = "com/vitorpamplona/mls/group/MlsGroupState"
@@ -64,6 +98,10 @@ fn peer_receipt(e: u64,b: u64,original: u64,candidate: u64,bytes: u64) -> u8 nee
 }
 
 fn verify_peer_reply(e: u64,b: u64,shadow: u64,decrypt: u64,reply: u64,expected: u64,tag: u64) -> u8 needs { Java,std.Unsafe } {
+    verify_trial_message(e,b,shadow,decrypt,reply,expected,tag,1)
+}
+
+fn verify_trial_message(e: u64,b: u64,shadow: u64,decrypt: u64,reply: u64,expected: u64,tag: u64,leaf: i32) -> u8 needs { Java,std.Unsafe } {
     write(b+1024,reply)
     let msg = Java.object(table(e,36),e,shadow,decrypt,b+1024)
     if failed(e) || msg == 0 { return 148 }
@@ -71,7 +109,7 @@ fn verify_peer_reply(e: u64,b: u64,shadow: u64,decrypt: u64,reply: u64,expected:
     let message_epoch = method(e,b,lookup(e,b,owner),"getEpoch","()J",false)
     if message_epoch == 0 { return 149 }
     let number = Java.long_value(table(e,54),e,msg,message_epoch,0)
-    if failed(e) || number != 2 || welcome_int(e,b,msg,owner,"getSenderLeafIndex") != 1 { return 150 }
+    if failed(e) || number != 2 || welcome_int(e,b,msg,owner,"getSenderLeafIndex") != leaf { return 150 }
     let kind = invoke(e,b,msg,owner,"getContentType","()Lcom/vitorpamplona/mls/framing/ContentType;",[0u64])
     let app = constant(e,b,"com/vitorpamplona/mls/framing/ContentType","APPLICATION","Lcom/vitorpamplona/mls/framing/ContentType;")
     if kind == 0 || app == 0 { return 151 }
@@ -82,9 +120,13 @@ fn verify_peer_reply(e: u64,b: u64,shadow: u64,decrypt: u64,reply: u64,expected:
     let aad = invoke(e,b,msg,owner,"getAuthenticatedData","()[B",[0u64])
     if !receipt_equal(e,b,content,expected) || !receipt_equal(e,b,aad,tag) { return 153 }
 
-    // A second decrypt must return null without a JNI fault.
+    if !rejects_duplicate(e,b,shadow,decrypt,reply) { return 154 }
+    0
+}
+
+// A second decrypt must return null without a JNI fault.
+fn rejects_duplicate(e: u64,b: u64,shadow: u64,decrypt: u64,reply: u64) -> bool needs { Java,std.Unsafe } {
     write(b+1024,reply)
     let duplicate = Java.object(table(e,36),e,shadow,decrypt,b+1024)
-    if failed(e) || duplicate != 0 { return 154 }
-    0
+    !failed(e) && duplicate == 0
 }

@@ -1,0 +1,125 @@
+namespace kmpstage
+
+// CT-38 private, fixed two-member experiment. No transport, host requests
+// or promotion. The only outputs are separate, create-only test files.
+struct RestartLab {
+    policy: u64, pending: u64, epoch: u64, decrypt: u64
+}
+
+fn restart_text(e: u64,b: u64,text: str) -> u64 needs { Java,std.Unsafe } {
+    let data = Java.array(table(e,176),e,text.len.to_i32())
+    if failed(e) || data == 0 { return 0 }
+    Java.byte_region(table(e,208),e,data,0,text.len.to_i32(),cstr(b+1200,text))
+    if failed(e) { return 0 }
+    data
+}
+
+fn restart_pair(e: u64,b: u64,lab: RestartLab,a: u64,z: u64) -> bool needs { Java,std.Unsafe } {
+    if a == 0 || z == 0 || !matches_state(e,a,lab.pending,lab.epoch,0,2) { return false }
+    let group = lookup(e,b,"com/vitorpamplona/mls/group/MlsGroup")
+    let proposals = method(e,b,group,"hasPendingProposals","()Z",false)
+    if proposals == 0 { return false }
+    for participant in [a,z] {
+        let queued = Java.boolean(table(e,39),e,participant,proposals,0)
+        if failed(e) || queued != 0 { return false }
+    }
+    same_receipt_group(e,b,a,z,lab.pending,lab.epoch)
+}
+
+fn round_file_absent(name: str) -> bool needs { Native,std.sys.Host } {
+    let existing = journal_file(name,false)
+    if existing == 18446744073709551615 { return Native.last_error() == 2 }
+    let _ = Native.close(existing)
+    false
+}
+
+// Persist the received frame with each participant. On reopen, first
+// authenticate it against the preceding checkpoint. Refusing an arbitrary
+// unreadable frame alone would not demonstrate replay protection.
+fn restart_trial(e: u64,b: u64,p: u64,lab: RestartLab,mode: str,left: u64,right: u64) -> u8 needs { Native,Java,std.Unsafe,std.sys.Host } {
+    if Java.push(table(e,19),e,384) != 0 { return 97 }
+    defer { let _ = Java.pop(table(e,20),e,0) }
+    let a = trial_restore(e,b,left,lab.policy)
+    let z = trial_restore(e,b,right,lab.policy)
+    if !restart_pair(e,b,lab,a,z) { return 222 }
+    let tag = restart_text(e,b,"W0-CT38-1")
+    if tag == 0 { return 189 }
+    let a_body = restart_text(e,b,"CT38-A-1")
+    let z_body = restart_text(e,b,"CT38-B-1")
+    for first in [true,false] {
+        let claim = if first { "round1.lock" } else { "round2.lock" }
+        let a_file = if first { "round1-a.bin" } else { "round2-a.bin" }
+        let z_file = if first { "round1-b.bin" } else { "round2-b.bin" }
+        if a_body == 0 || z_body == 0 { return 189 }
+        if (first && mode == "jround1") || (!first && mode == "jround2") {
+            // No retry after a claim or partial result, even if one file
+            // disappeared. This marker is local and can rewind with its host.
+            if !round_file_absent(a_file) || !round_file_absent(z_file) { return 220 }
+            if first {
+                for name in ["round2.lock","round2-a.bin","round2-b.bin"] {
+                    if !round_file_absent(name) { return 220 }
+                }
+            }
+            let reserved = journal_file(claim,true)
+            if reserved == 18446744073709551615 { return 220 }
+            defer { let _ = Native.close(reserved) }
+            if Native.flush(reserved) == 0 { return 221 }
+            let group = "com/vitorpamplona/mls/group/MlsGroup"
+            let from_a = invoke(e,b,a,group,"encrypt","([B[BI)[B",[a_body,tag,0u64])
+            if from_a == 0 { return 194 }
+            let from_z = invoke(e,b,z,group,"encrypt","([B[BI)[B",[z_body,tag,0u64])
+            if from_z == 0 { return 194 }
+            let at_a = verify_trial_message(e,b,a,lab.decrypt,from_z,z_body,tag,1)
+            if at_a != 0 { return at_a }
+            let at_z = verify_trial_message(e,b,z,lab.decrypt,from_a,a_body,tag,0)
+            if at_z != 0 { return at_z }
+            if !restart_pair(e,b,lab,a,z) { return 222 }
+            let saved = journal_write(e,b,a_file,a,from_z)
+            if saved != 0 { return saved }
+            let other = journal_write(e,b,z_file,z,from_a)
+            if other != 0 { return other }
+            // Only after both protected files flush, complete the existing
+            // claim with the exact incoming frames in participant order.
+            write(p+16,0)
+            write(p+24,0)
+            return seal_pair(e,reserved,p,from_z,from_a)
+        }
+        let marker = journal_file(claim,false)
+        if marker == 18446744073709551615 { return 221 }
+        write(p+16,0)
+        write(p+24,0)
+        let completion = unpack(e,marker,p)
+        let _ = Native.close(marker)
+        if completion != 0 { return completion }
+        let completed_a = read(p+32)
+        let completed_z = read(p+40)
+        let a_status = journal_load(e,p,a_file)
+        if a_status != 0 { return a_status }
+        let saved_a = read(p+32)
+        let incoming_a = read(p+40)
+        let z_status = journal_load(e,p,z_file)
+        if z_status != 0 { return z_status }
+        let incoming_z = read(p+40)
+        if !receipt_equal(e,b,completed_a,incoming_a) ||
+            !receipt_equal(e,b,completed_z,incoming_z) { return 223 }
+        let next_a = trial_restore(e,b,saved_a,lab.policy)
+        let next_z = trial_restore(e,b,read(p+32),lab.policy)
+        if !restart_pair(e,b,lab,next_a,next_z) ||
+            !same_receipt_group(e,b,a,next_z,lab.pending,lab.epoch) { return 222 }
+        let at_a = verify_trial_message(e,b,a,lab.decrypt,incoming_a,z_body,tag,1)
+        if at_a != 0 { return at_a }
+        let at_z = verify_trial_message(e,b,z,lab.decrypt,incoming_z,a_body,tag,0)
+        if at_z != 0 { return at_z }
+        if !rejects_duplicate(e,b,next_a,lab.decrypt,incoming_a) ||
+            !rejects_duplicate(e,b,next_z,lab.decrypt,incoming_z) { return 222 }
+        // Fresh traffic in round two acknowledges the actual preceding
+        // frames. Derive the public test payloads with the pinned JVM.
+        if first {
+            a_body = trial_digest(e,b,incoming_a)
+            z_body = trial_digest(e,b,incoming_z)
+        }
+        a = next_a
+        z = next_z
+    }
+    if mode == "jreopen" { 0 } else { 91 }
+}

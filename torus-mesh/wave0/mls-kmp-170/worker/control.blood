@@ -6,9 +6,13 @@ struct TrialAuthority {
     current: bool, member: bool, may_send: bool, revoked: bool
 }
 
-fn may_start(a: TrialAuthority,now: u64,revision: u64,device: u64,unsent: bool) -> bool {
-    unsent && a.unlocked && a.current && !a.revoked && a.member && a.may_send &&
+fn current_grant(a: TrialAuthority,now: u64,revision: u64,device: u64) -> bool {
+    a.unlocked && a.current && !a.revoked && a.member && a.may_send &&
         a.device == device && a.revision == revision && now < a.expiry
+}
+
+fn may_start(a: TrialAuthority,now: u64,revision: u64,device: u64,unsent: bool) -> bool {
+    unsent && current_grant(a,now,revision,device)
 }
 
 fn policy_cases() -> bool {

@@ -157,7 +157,14 @@ fn connect_pair(mut r: Routes) -> bool needs { Win } {
 }
 
 fn journal_role(role: str) -> bool {
-    role == "jseed" || role == "jreply" || role == "jbefore" || role == "jafter" || role == "jverify" || role == "jreject" || role == "jrevoke" || role == "jinspect"
+    role == "jseed" || role == "jreply" || role == "jbefore" || role == "jafter" || role == "jverify" || role == "jprior" ||
+        role == "jreject" || role == "jrevoke" || role == "jinspect" || role == "jreceipt" || role == "jlock" ||
+        role == "jround1" || role == "jround2" || role == "jreopen"
+}
+
+// CT-49. Explain the result without turning a local check into release authority.
+fn journal_notice(role: str,reason: str) needs { std.sys.Host } {
+    std.sys.Stdio.eprintln("Recovery held for $role. $reason Keep the records. Reconnect and reconcile with current authorization before release.")
 }
 
 fn launch_role(role: str, display: bool, mut route: Routes,mut link: Routes) -> u8 needs { Rpc, Win, Auth, std.Unsafe, std.sys.Host } fails { std.sys.IoError } {
@@ -219,7 +226,7 @@ fn launch_role(role: str, display: bool, mut route: Routes,mut link: Routes) -> 
     info[10] = route.input
     info[11] = route.output
     info[13] = list
-    let image = if journal_role(role) { "D:\\IRIS\\Torus-W0\\w312\\ct47win\\worker\\kmpjournal.exe" } else if storage_a || storage_b { "D:\\IRIS\\Torus-W0\\up-probe\\native\\restart.exe" } else if identity == "kmpstage" { "D:\\IRIS\\Torus-W0\\mls-kmp-170\\worker\\kmpjournal.exe" } else if identity == "bcstage" { "D:\\IRIS\\Torus-W0\\bc-187\\worker\\bcstage.exe" } else if role == "interop" { "D:\\IRIS\\Torus-W0\\up-probe\\native\\admit.exe" } else if role == "visibility" { "D:\\IRIS\\Torus-W0\\up-probe\\native\\visibility.exe" } else if renewing { "D:\\IRIS\\Torus-W0\\up-probe\\native\\renew.exe" } else if first || second || role == "lossA" || role == "lossB" || role == "upA" || role == "upB" { "D:\\IRIS\\Torus-W0\\up-probe\\native\\peers.exe" } else if role == "upwire" || role == "uplife" { "D:\\IRIS\\Torus-W0\\up-probe\\native\\probe.exe" } else if paired { "D:\\IRIS\\Torus-W0\\proof\\bound.exe" } else if observer || remote { "D:\\IRIS\\Torus-W0\\wire-probe\\native\\witness.exe" } else if role == "dual" { "D:\\IRIS\\Torus-W0\\proof\\dual.exe" } else if role == "screenA" || role == "screenB" { "D:\\IRIS\\Torus-W0\\wire-probe\\native\\compare.exe" } else if role == "sponsor" || role == "candidate" { "D:\\IRIS\\Torus-W0\\wire-probe\\native\\endpoints.exe" } else if role == "lifecycle" { "D:\\IRIS\\Torus-W0\\wire-probe\\native\\lifecycle.exe" } else if role == "pairing" { "D:\\IRIS\\Torus-W0\\wire-probe\\native\\isolated.exe" } else if role == "accounts" { "D:\\IRIS\\Torus-W0\\proof\\accounts.exe" } else if role == "wire" { "D:\\IRIS\\Torus-W0\\wire-probe\\probe.exe" } else if role == "vanish" { "D:\\IRIS\\Torus-W0\\proof\\disconnect.exe" } else if role == "lost" { "D:\\IRIS\\Torus-W0\\callbacks\\disconnect-peer.exe" } else if role == "provider" { "D:\\IRIS\\Torus-W0\\provider\\probe.exe" } else if role == "callbacks" { "D:\\IRIS\\Torus-W0\\callbacks\\callback.exe" } else { "D:\\IRIS\\Torus-W0\\proof\\launcher.exe" }
+    let image = if journal_role(role) { "D:\\IRIS\\Torus-W0\\w312\\ct38closed\\worker\\kmpjournal.exe" } else if storage_a || storage_b { "D:\\IRIS\\Torus-W0\\up-probe\\native\\restart.exe" } else if identity == "kmpstage" { "D:\\IRIS\\Torus-W0\\mls-kmp-170\\worker\\kmpjournal.exe" } else if identity == "bcstage" { "D:\\IRIS\\Torus-W0\\bc-187\\worker\\bcstage.exe" } else if role == "interop" { "D:\\IRIS\\Torus-W0\\up-probe\\native\\admit.exe" } else if role == "visibility" { "D:\\IRIS\\Torus-W0\\up-probe\\native\\visibility.exe" } else if renewing { "D:\\IRIS\\Torus-W0\\up-probe\\native\\renew.exe" } else if first || second || role == "lossA" || role == "lossB" || role == "upA" || role == "upB" { "D:\\IRIS\\Torus-W0\\up-probe\\native\\peers.exe" } else if role == "upwire" || role == "uplife" { "D:\\IRIS\\Torus-W0\\up-probe\\native\\probe.exe" } else if paired { "D:\\IRIS\\Torus-W0\\proof\\bound.exe" } else if observer || remote { "D:\\IRIS\\Torus-W0\\wire-probe\\native\\witness.exe" } else if role == "dual" { "D:\\IRIS\\Torus-W0\\proof\\dual.exe" } else if role == "screenA" || role == "screenB" { "D:\\IRIS\\Torus-W0\\wire-probe\\native\\compare.exe" } else if role == "sponsor" || role == "candidate" { "D:\\IRIS\\Torus-W0\\wire-probe\\native\\endpoints.exe" } else if role == "lifecycle" { "D:\\IRIS\\Torus-W0\\wire-probe\\native\\lifecycle.exe" } else if role == "pairing" { "D:\\IRIS\\Torus-W0\\wire-probe\\native\\isolated.exe" } else if role == "accounts" { "D:\\IRIS\\Torus-W0\\proof\\accounts.exe" } else if role == "wire" { "D:\\IRIS\\Torus-W0\\wire-probe\\probe.exe" } else if role == "vanish" { "D:\\IRIS\\Torus-W0\\proof\\disconnect.exe" } else if role == "lost" { "D:\\IRIS\\Torus-W0\\callbacks\\disconnect-peer.exe" } else if role == "provider" { "D:\\IRIS\\Torus-W0\\provider\\probe.exe" } else if role == "callbacks" { "D:\\IRIS\\Torus-W0\\callbacks\\callback.exe" } else { "D:\\IRIS\\Torus-W0\\proof\\launcher.exe" }
     let exe = std.sys.utf8_to_utf16_nul(image)
     let tail = if identity == "kmpstage" || identity == "bcstage" || role == "interop" { "0" } else if first || second { "$side" } else if linked { "${link.input} ${link.output}" } else { "${Win.pid()}" }
     let cmd = std.sys.utf8_to_utf16_nul("$image $role $tail")
@@ -336,10 +343,44 @@ fn launch_role(role: str, display: bool, mut route: Routes,mut link: Routes) -> 
             std.sys.Stdio.write_out(progress[0..n.to_u64()])?
         }
     }
-    if expired { return 57 }
+    if expired {
+        if journal_role(role) { journal_notice(role,"Worker completion could not be confirmed.") }
+        return 57
+    }
     let code = 0u32
-    if Win.code(pi.process, mut code) == 0 { return 58 }
+    if Win.code(pi.process, mut code) == 0 {
+        if journal_role(role) { journal_notice(role,"The worker outcome is unknown.") }
+        return 58
+    }
     std.sys.Stdio.write_out("$role exit=$code\n")?
+    if journal_role(role) {
+        let reason = match code {
+            0 => "Local result only. The latest decision remains unconfirmed.",
+            69 => "A required record is incomplete or unreadable.",
+            70 => "A protected record could not be opened.",
+            148 => "The pending group could not verify the reply.",
+            153 => "The reply content or tag does not match.",
+            184 => "A required record is unavailable.",
+            185 => "The writer lock is unavailable.",
+            186 => "A decision file is present. Its contents remain unverified.",
+            187 => "The local decision is unavailable. A prior send is possible.",
+            191 => "A reply file is present. Its contents remain unverified.",
+            196 => "The reply conflicts with the recorded decision.",
+            203 => "Authorization was withdrawn.",
+            208 => "The provider stayed closed. Independent confirmation and scoped approval are missing.",
+            209 => if role == "jprior" { "The pre-receipt candidate differs from the recorded decision." } else { "The stored records do not match the pending operation." },
+            216 => "The peer proved possession of the test frame. Delivery and authorization remain unconfirmed.",
+            217 => "The reply repeats the local output. It cannot confirm receipt.",
+            218 => "The peer records do not establish the intended group and members.",
+            219 => "The session locked before the final check.",
+            220 => "A test round is already claimed or its files are unavailable. Nothing was resent.",
+            221 => "The test round is incomplete. Preserve both copies.",
+            222 => "The saved participants or message progress could not be verified.",
+            223 => "The two saved frames do not match the same completed round.",
+            _ => "The journal operation could not be verified.",
+        }
+        journal_notice(role,reason)
+    }
     if role == "preflight" && code == 91 { return 91 }
     if result != 0 { std.sys.Stdio.write_out("helper exit=$result\n")?; return result }
     if role == "setup" {

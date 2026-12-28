@@ -1,7 +1,8 @@
 namespace kmpstage
 
 // Recovery-only policy for the disposable 1.7.0 snapshot. Two getters
-// needed by restore are allowed. All other callbacks throw our own denial.
+// for restore, plus the journal's frame limit for receipt processing.
+// All other callbacks throw our own denial.
 // No class generation by Torus and no access to private provider internals.
 fn public_method(e: u64,b: u64,c: u64,name: str,sig: str) -> u64 needs { Java,std.Unsafe } {
     let id = method(e,b,c,name,sig,false)
@@ -24,7 +25,22 @@ fn ignore_arg(e: u64,b: u64,h: u64,pos: u64,types: u64) -> u64 needs { Java,std.
     invoke(e,b,0,"java/lang/invoke/MethodHandles","dropArguments","(Ljava/lang/invoke/MethodHandle;ILjava/util/List;)Ljava/lang/invoke/MethodHandle;",[h,pos,types])
 }
 
-fn quarantine_trial(e: u64,b: u64,maker: u64,decoded: u64,exact: u64,pending: u64,epoch: u64) -> u8 needs { Java,std.Unsafe } {
+// CT-44. Check a public getter outside the two allowed for restore.
+// Never use a merge or a message as a policy test.
+fn inspection_denies(e: u64,b: u64,policy: u64) -> bool needs { Java,std.Unsafe } {
+    let iface = lookup(e,b,"com/vitorpamplona/mls/group/MlsGroupPolicy")
+    let error = lookup(e,b,"java/lang/SecurityException")
+    if iface == 0 || error == 0 { return false }
+    let getter = method(e,b,iface,"getKnownExtensionTypes","()Ljava/util/Set;",false)
+    if getter == 0 { return false }
+    let reply = Java.object(table(e,36),e,policy,getter,0)
+    let caught = Java.exception(table(e,15),e)
+    if caught == 0 { return false }
+    Java.clear(table(e,17),e)
+    reply == 0 && Java.instance(table(e,32),e,caught,error) == 1 && !failed(e)
+}
+
+fn quarantine_policy(e: u64,b: u64,receipts: bool,mut policy: u64,mut denial: u64) -> u8 needs { Java,std.Unsafe } {
     let iface = lookup(e,b,"com/vitorpamplona/mls/group/MlsGroupPolicy")
     let obj = lookup(e,b,"java/lang/Object")
     let handlers = lookup(e,b,"java/lang/reflect/InvocationHandler")
@@ -35,14 +51,21 @@ fn quarantine_trial(e: u64,b: u64,maker: u64,decoded: u64,exact: u64,pending: u6
     let tolerance = public_method(e,b,iface,"getOutOfOrderTolerance","()I")
     let limit = invoke(e,b,0,"java/lang/Integer","valueOf","(I)Ljava/lang/Integer;",[2u64])
     if forward == 0 || tolerance == 0 || limit == 0 { return 161 }
-    let values = invoke(e,b,0,"java/util/Map","of","(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/util/Map;",[forward,limit,tolerance,limit])
+    let values = if receipts {
+        let maximum = public_method(e,b,iface,"getMaxMessageSize","()I")
+        let bytes = invoke(e,b,0,"java/lang/Integer","valueOf","(I)Ljava/lang/Integer;",[8192u64])
+        if maximum == 0 || bytes == 0 { return 161 }
+        invoke(e,b,0,"java/util/Map","of","(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/util/Map;",[forward,limit,tolerance,limit,maximum,bytes])
+    } else {
+        invoke(e,b,0,"java/util/Map","of","(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/util/Map;",[forward,limit,tolerance,limit])
+    }
     let handles = "java/lang/invoke/MethodHandles"
     let access = invoke(e,b,0,handles,"publicLookup","()Ljava/lang/invoke/MethodHandles\x24Lookup;",[0u64])
     if values == 0 || access == 0 { return 162 }
     let allowed = map_handle(e,b,access,values,"containsKey","(Ljava/lang/Object;)Z")
     let getter = map_handle(e,b,access,values,"get","(Ljava/lang/Object;)Ljava/lang/Object;")
     if allowed == 0 || getter == 0 { return 163 }
-    let denial = invoke(e,b,0,"java/lang/SecurityException","<init>","()V",[0u64])
+    denial = invoke(e,b,0,"java/lang/SecurityException","<init>","()V",[0u64])
     let thrower = invoke(e,b,0,handles,"throwException","(Ljava/lang/Class;Ljava/lang/Class;)Ljava/lang/invoke/MethodHandle;",[obj,error])
     if denial == 0 || thrower == 0 { return 164 }
     let fail = invoke(e,b,thrower,"java/lang/invoke/MethodHandle","bindTo","(Ljava/lang/Object;)Ljava/lang/invoke/MethodHandle;",[denial])
@@ -59,8 +82,16 @@ fn quarantine_trial(e: u64,b: u64,maker: u64,decoded: u64,exact: u64,pending: u6
     if callback == 0 || loader == 0 { return 168 }
     let interfaces = Java.object_array(table(e,172),e,1,classes,iface)
     if failed(e) || interfaces == 0 { return 169 }
-    let policy = invoke(e,b,0,"java/lang/reflect/Proxy","newProxyInstance","(Ljava/lang/ClassLoader;[Ljava/lang/Class;Ljava/lang/reflect/InvocationHandler;)Ljava/lang/Object;",[loader,interfaces,callback])
+    policy = invoke(e,b,0,"java/lang/reflect/Proxy","newProxyInstance","(Ljava/lang/ClassLoader;[Ljava/lang/Class;Ljava/lang/reflect/InvocationHandler;)Ljava/lang/Object;",[loader,interfaces,callback])
     if policy == 0 { return 170 }
+    0
+}
+
+fn quarantine_trial(e: u64,b: u64,maker: u64,decoded: u64,exact: u64,pending: u64,epoch: u64) -> u8 needs { Java,std.Unsafe } {
+    let policy = 0u64
+    let denial = 0u64
+    let status = quarantine_policy(e,b,false,mut policy,mut denial)
+    if status != 0 { return status }
     let restored = invoke(e,b,maker,"com/vitorpamplona/mls/group/MlsGroup\x24Companion","restore","(Lcom/vitorpamplona/mls/group/MlsGroupState;Lcom/vitorpamplona/mls/group/MlsGroupPolicy;)Lcom/vitorpamplona/mls/group/MlsGroup;",[decoded,policy])
     if restored == 0 || !matches_state(e,restored,pending,epoch,1,0) { return 171 }
     let group = lookup(e,b,"com/vitorpamplona/mls/group/MlsGroup")
