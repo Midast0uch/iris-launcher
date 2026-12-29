@@ -1,8 +1,10 @@
 # Mac witness · Wave 0 · T0.2.7b
 
-**28 December 2026 UTC · v3.12 · Recovery held.** The Mac signed local
-generation 1 challenges after process exit. The Windows observer has
-not verified a live Mac reply. Keep CT-46 through CT-52 open.
+**29 December 2026 UTC · v3.12 · Recovery held.** Windows reported
+authentication of an older generation when both sides used stale state.
+The active Mac ledger remains at generation 2. Keep CT-46 through CT-52 open.
+
+## Original trial · 28 December 2026 UTC
 
 Base commit `382241eb26ddd21ed1ab9fda7aa6f05694871b62`.
 The [handoff](../../MAC-HANDOFF.md) and [trial notes](../mac_witness/README.md)
@@ -72,3 +74,45 @@ with TRS50M01, a separately trusted pin and expected generation 1. Coordinate
 before starting its 60-second deadline. Even an authenticated match leaves
 recovery held. Preserve the existing Mac record. Keep both persona keys in
 the original network-denied Windows Vault. No live use or move to 7c.
+
+## Stage D and E follow-up · 29 December 2026 UTC
+
+Windows reported successful generation 1 authentication in Stage D
+(observer exit 0, 46.994 seconds) and rejection of the earlier signature
+against a fresh challenge. Recovery stayed held.
+
+The original restricted Mac Blood witness advanced the synthetic ledger
+once. The first reservation exited 12 at 397 bytes. The repeat exited 11
+and the pending read exited 63 without a signature. Both left the bytes
+unchanged. The deliberate interruption exited 85 at 470 bytes. Restart
+recognized completion with exit 42 and no append. Independent local
+verification passed for all five stored signatures and two fresh generation
+2 replies across separate processes. This was a process interruption test.
+
+Windows reported all five Stage E comparisons ran. It detected both
+generation conflicts and held recovery throughout. In the joint stale-state
+simulation, Windows authenticated generation 1 after previously verifying
+generation 2. The Mac used an isolated older copy with the original witness.
+The active ledger stayed at generation 2. Windows results are operator
+reports. The Mac did not independently inspect Windows logs.
+
+A fresh response proves the witness answered the challenge. When both
+sides rely on older records, that response cannot establish the latest
+generation. Independent evidence of the latest accepted state remains
+necessary. CT-47 remains open. Stay at T0.2.7b with recovery held.
+
+### Mac integrity check after the comparisons
+
+Three isolated reads passed the before and after checks. The final check
+matched all seven baseline entries and both original Stage E manifests
+(15 evidence entries and 27 private entries). Direct byte comparisons passed.
+
+| Records | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Original generation 1, Stage E generation 1 and isolated copy | 324 | `2b84269a78b3d40cda19e8390bcc09c6a6b782c7775087931c9e3c0477e82caf` |
+| Active generation 2 and Stage E generation 2 | 470 | `a323113d9f1aa7dc814457b5df24df8e8a13eddaf12e1281028f300e2a54a074` |
+
+Both the 324-byte and 397-byte snapshots match the active ledger prefixes.
+The five files in the table have distinct file identities. The isolated
+copy remains owner-only with one link and no symlinks in its path.
+No ledger or credential change was needed for the comparison or final check.
