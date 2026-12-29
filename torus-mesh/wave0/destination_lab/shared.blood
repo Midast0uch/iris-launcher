@@ -1,0 +1,76 @@
+namespace dest_lab
+
+// One fixed, synthetic public event. Stage this file unchanged with each
+// role. No keys, signatures, mutable global state or recovery authorization.
+extern service Files {
+    fn image(module: u64,@ptr mut path: [u16],size: u32) -> u32 = "GetModuleFileNameW"
+    fn file(@ptr path: [u16],access: u32,share: u32,security: u64,mode: u32,flags: u32,template: u64) -> u64 = "CreateFileW"
+    fn read(file: u64,@ptr mut data: [u8],len: u32,mut n: u32,ov: u64) -> i32 = "ReadFile"
+    fn close(file: u64) -> i32 = "CloseHandle"
+}
+
+fn event() -> str {
+    "HKD1|run01|scopeX|epoch1|actor1|authority1|seq1|op1|event1|accept|sink1|outputA"
+}
+
+fn request() -> str {
+    let id = event()
+    "lookup|$id"
+}
+
+fn outcome(nonce: str,found: bool) -> str {
+    let id = event()
+    let result = if found { "recorded" } else { "no-record" }
+    "observation|$id|$nonce|$result"
+}
+
+fn fixed_path(role: str) -> str needs { Files } {
+    let path = [0u16;512]
+    let n = Files.image(0,mut path[0..512],512)
+    if n == 0 || n >= 512 { return "" }
+    let image = std.sys.utf16_slice_to_utf8(path[0..n.to_u64()]) catch { std.sys.Utf16Invalid { .. } => return "" }
+    let folder = if role == "client" { "hk-client" } else { "hk-sink" }
+    let file = if role == "client" { "pending.bin" } else { "event.bin" }
+    if !image.starts_with("D:\\") || !image.ends_with("\\$folder\\$role.exe") { return "" }
+    let dir = (try std.text.strip_suffix(image,"\\$role.exe")).ok() ?? ""
+    if dir.len == 0 { return "" }
+    "$dir\\$file"
+}
+
+fn read_record(h: u64) -> str needs { Files } {
+    let buf = [0u8;256]
+    let used = 0u64
+    while used < 256 {
+        let n = 0u32
+        if Files.read(h,mut buf[used..256],(256u64-used).to_u32(),mut n,0) == 0 { return "" }
+        if n == 0 { return std.bytes.to_str(buf[0..used]) ?? "" }
+        used = used+n.to_u64()
+    }
+    ""
+}
+
+fn existing(path: str) -> str needs { Files,std.sys.Host } {
+    if path.len == 0 { return "" }
+    let name = std.sys.utf8_to_utf16_nul(path)
+    // GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, OPEN_REPARSE_POINT.
+    let h = Files.file(name.view_of(),2147483648,1,0,3,2097280,0)
+    if h == 18446744073709551615 { return "" }
+    let record = read_record(h)
+    if Files.close(h) == 0 { return "" }
+    record
+}
+
+fn header() -> str { "destination|HKD1|run01|sink1|" }
+fn entry() -> str {
+    let id = event()
+    "accepted|$id"
+}
+
+// Distinguish a well-formed empty history from a missing or invalid file.
+fn inspect(record: str) -> u8 {
+    let start = header()
+    let item = entry()
+    if record == start { return 0 }
+    if record == "$start$item" { return 1 }
+    2
+}

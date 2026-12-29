@@ -1,0 +1,166 @@
+namespace owner_commit_lab
+
+// Windows disposable control only. One public fixture, no real credentials,
+// network, provider, notifications or recovery path. After initialization
+// writers lock owner first and hold all four handles through the final flush.
+extern service Lab {
+    fn image(module: u64,@ptr mut path: [u16],size: u32) -> u32 = "GetModuleFileNameW"
+    fn create_dir(@ptr path: [u16],security: u64) -> i32 = "CreateDirectoryW"
+    fn file(@ptr path: [u16],access: u32,share: u32,security: u64,mode: u32,flags: u32,template: u64) -> u64 = "CreateFileW"
+    fn read(file: u64,@ptr mut data: [u8],len: u32,mut n: u32,ov: u64) -> i32 = "ReadFile"
+    fn write(file: u64,@ptr data: [u8],len: u32,mut n: u32,ov: u64) -> i32 = "WriteFile"
+    fn flush(file: u64) -> i32 = "FlushFileBuffers"
+    fn close(file: u64) -> i32 = "CloseHandle"
+    fn process() -> u64 = "GetCurrentProcess"
+    fn terminate(process: u64,status: u32) -> i32 = "TerminateProcess"
+}
+
+fn root_dir() -> str needs { Lab } {
+    let path = [0u16;512]
+    let n = Lab.image(0,mut path[0..512],512)
+    if n == 0 || n >= 512 { return "" }
+    let image = std.sys.utf16_slice_to_utf8(path[0..n.to_u64()]) catch { std.sys.Utf16Invalid { .. } => return "" }
+    if !image.starts_with("D:\\") || !image.ends_with("\\hk-disposable\\lab.exe") { return "" }
+    (try std.text.strip_suffix(image,"\\lab.exe")).ok() ?? ""
+}
+
+fn acquire(root: str,name: str,create: bool,write: bool) -> u64 needs { Lab,std.sys.Host } {
+    let path = std.sys.utf8_to_utf16_nul("$root\\$name.hk-lab")
+    let h = Lab.file(path.view_of(),if write { 3221225472 } else { 2147483648 },0,0,if create { 1 } else { 3 },2097280,0)
+    if h == 18446744073709551615 { return 0 }
+    h
+}
+
+fn save(h: u64,bytes: [u8]) -> bool needs { Lab } {
+    let n = 0u32
+    Lab.write(h,bytes,bytes.len.to_u32(),mut n,0) != 0 && n.to_u64() == bytes.len && Lab.flush(h) != 0
+}
+
+// The candidate and approval are fixed test vectors. Each file has a distinct
+// header. Its suffix must be an exact prefix of its only legal sequence.
+fn stage(h: u64,header: str,steps: str) -> u8 needs { Lab } {
+    let buf = [0u8;256]
+    let used = 0u64
+    while used < 256 {
+        let got = 0u32
+        if Lab.read(h,mut buf[used..256],(256u64-used).to_u32(),mut got,0) == 0 { return 255 }
+        if got == 0 { break }
+        used = used+got.to_u64()
+    }
+    let prefix: [u8] = header
+    let chain: [u8] = steps
+    if used == 256 || used < prefix.len || used > prefix.len+chain.len { return 255 }
+    for i in 0..prefix.len { if buf[i] != prefix[i] { return 255 } }
+    let count = used-prefix.len
+    for i in 0..count { if buf[prefix.len+i] != chain[i] { return 255 } }
+    count.to_u8()
+}
+
+fn interrupt(code: u32) -> u8 needs { Lab } {
+    let _ = Lab.terminate(Lab.process(),code)
+    65
+}
+
+// R reserved, F final, C claimed, D reconciled. Only this process's
+// successful transition from F to C may append the one synthetic effect.
+// A restarted claimant with no confirmed destination must hold.
+fn step(op: str,owner: u64,grant: u64,local: u64,sink: u64) -> u8 needs { Lab } {
+    let binding = "HKO1|scopeX|writer1|1:A>2:B|op2|policy1|sink1|"
+    let oh = "owner|$binding"
+    let gh = "allow|$binding"
+    let lh = "local|$binding"
+    let sh = "sink|$binding"
+    if op == "seed" {
+        if !save(grant,gh) || !save(local,lh) || !save(sink,sh) || !save(owner,oh) { return 29 }
+        return 10
+    }
+    let phase = stage(owner,oh,"RFCD")
+    if phase == 255 { return 24 }
+    if stage(grant,gh,"") != 0 { return 25 }
+    let applied = stage(local,lh,"B")
+    let delivered = stage(sink,sh,"B")
+    if applied == 255 || delivered == 255 { return 26 }
+    if (phase < 3 && (applied != 0 || delivered != 0)) || applied > delivered ||
+        (phase == 4 && (applied != 1 || delivered != 1)) { return 27 }
+    if op == "inspect" {
+        return match phase {
+            0 => 40,
+            1 => 41,
+            2 => 42,
+            3 => 43,
+            _ => 44,
+        }
+    }
+    if op == "reserve" {
+        if phase == 1 { return 11 }
+        if phase != 0 { return 30 }
+        if !save(owner,"R") { return 29 }
+        return 12
+    }
+    if op == "final" || op == "stop-before-final" || op == "stop-final" {
+        if phase >= 2 { return 13 }
+        if phase != 1 { return 31 }
+        if op == "stop-before-final" { return interrupt(84) }
+        if !save(owner,"F") { return 29 }
+        if op == "stop-final" { return interrupt(85) }
+        return 14
+    }
+    if phase < 2 { return 32 }
+    if phase == 4 { return 15 }
+    if phase == 2 {
+        if !save(owner,"C") { return 29 }
+        if op == "stop-claim" { return interrupt(86) }
+        if !save(sink,"B") { return 29 }
+        if op == "stop-sink" { return interrupt(87) }
+    } else if delivered != 1 { return 33 }
+    if applied == 0 && !save(local,"B") { return 29 }
+    if op == "stop-local" { return interrupt(88) }
+    if !save(owner,"D") { return 29 }
+    if op == "stop-done" { return interrupt(89) }
+    16
+}
+
+fn run(args: Vec<str>) -> u8 needs { Lab,std.sys.Host } {
+    let root = root_dir()
+    if root.len == 0 || args.len() == 0 { return 2 }
+    let op = args[0]
+    let seed = op == "seed"
+    let query = op == "inspect"
+    if seed || query {
+        if args.len() != 1 { return 2 }
+    } else {
+        if args.len() != 2 { return 2 }
+        if op != "reserve" && op != "final" && op != "apply" && op != "stop-before-final" &&
+            op != "stop-final" && op != "stop-claim" && op != "stop-sink" &&
+            op != "stop-local" && op != "stop-done" { return 2 }
+        if args[1] != "writer1/1A/2B/op2/policy1/sink1" { return 34 }
+    }
+    // Claim a new directory once. Even a partial store must stay untouched.
+    let store = "$root\\store"
+    if seed {
+        let path = std.sys.utf8_to_utf16_nul(store)
+        if Lab.create_dir(path.view_of(),0) == 0 { return 19 }
+    }
+    let handles = [0u64;4]
+    let names = ["owner","grant","local","sink"]
+    let status = 0u8
+    for i in 0..4 {
+        let index = if seed { 3u64-i } else { i }
+        let writable = seed || (!query && index != 1)
+        handles[index] = acquire(store,names[index],seed,writable)
+        if handles[index] == 0 { status = 20u8+index.to_u8(); break }
+    }
+    if status == 0 { status = step(op,handles[0],handles[1],handles[2],handles[3]) }
+    for i in 0..4 {
+        let h = handles[3u64-i]
+        if h != 0 && Lab.close(h) == 0 { status = 28 }
+    }
+    status
+}
+
+pub fn main() -> u8 {
+    provide { Lab,std.sys.Host } {
+        std.sys.Stdio.eprintln("Recovery HELD. Disposable file exercise only.")
+        run(std.os.args())
+    }
+}

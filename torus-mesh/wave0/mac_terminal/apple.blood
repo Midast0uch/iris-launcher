@@ -1,0 +1,53 @@
+namespace physical_destination
+
+// Verification subset of the Apple adapter. No credential, Keychain,
+// provisioning, private key or signing calls.
+extern service Apple {
+    fn symbol(handle: u64,name: std.ffi.CStr) -> u64 = "dlsym"
+    fn release(obj: u64) = "CFRelease"
+    fn dictionary(alloc: u64,@ptr keys: [u64],@ptr values: [u64],n: u64,k: u64,v: u64) -> u64 = "CFDictionaryCreate"
+    fn data(alloc: u64,@ptr bytes: [u8],n: u64) -> u64 = "CFDataCreate"
+    fn hash(@ptr src: [u8],n: u32,@ptr mut out: [u8]) -> u64 = "CC_SHA256"
+    fn import_public(data: u64,attrs: u64,error: u64) -> u64 = "SecKeyCreateWithData"
+    fn check(key: u64,algorithm: u64,digest: u64,sig: u64,error: u64) -> u8 = "SecKeyVerifySignature"
+}
+
+fn apple_constant(name: std.ffi.CStr) -> u64 needs { Apple,std.Unsafe } {
+    let p = Apple.symbol(0xfffffffffffffffeu64,name)
+    if p == 0 { return 0 }
+    std.ffi.Ptr.from_raw<u64>(p).read()
+}
+
+fn apple_dict(keys: [u64],values: [u64]) -> u64 needs { Apple } {
+    if keys.len == 0 || keys.len != values.len { return 0 }
+    for i in 0..keys.len {
+        if keys[i] == 0 || values[i] == 0 { return 0 }
+    }
+    let k = Apple.symbol(0xfffffffffffffffeu64,c"kCFTypeDictionaryKeyCallBacks")
+    let v = Apple.symbol(0xfffffffffffffffeu64,c"kCFTypeDictionaryValueCallBacks")
+    if k == 0 || v == 0 { return 0 }
+    Apple.dictionary(0,keys,values,keys.len,k,v)
+}
+
+pub fn verify(pin: [u8],digest: [u8],sig: [u8]) -> bool needs { Apple,std.Unsafe } {
+    if pin.len != 65 || pin[0] != 4 || digest.len != 32 || sig.len < 8 || sig.len > 72 { return false }
+    let attrs = apple_dict(
+        [apple_constant(c"kSecAttrKeyType"),apple_constant(c"kSecAttrKeyClass")],
+        [apple_constant(c"kSecAttrKeyTypeECSECPrimeRandom"),apple_constant(c"kSecAttrKeyClassPublic")])
+    if attrs == 0 { return false }
+    defer Apple.release(attrs)
+    let point = Apple.data(0,pin,65)
+    if point == 0 { return false }
+    defer Apple.release(point)
+    let public_key = Apple.import_public(point,attrs,0)
+    if public_key == 0 { return false }
+    defer Apple.release(public_key)
+    let hash = Apple.data(0,digest,32)
+    if hash == 0 { return false }
+    defer Apple.release(hash)
+    let der = Apple.data(0,sig,sig.len)
+    if der == 0 { return false }
+    defer Apple.release(der)
+    let alg = apple_constant(c"kSecKeyAlgorithmECDSASignatureDigestX962SHA256")
+    alg != 0 && Apple.check(public_key,alg,hash,der,0) == 1
+}

@@ -1,0 +1,9 @@
+Package {
+    name: "physical_destination"
+    version: "0.1.0"
+    entry: "physical_destination.main"
+    ffi: Ffi {
+        symbols: ["BCryptGenRandom","CreateFileW","ReadFile","CloseHandle"]
+        windows: Link { libs: ["kernel32","bcrypt"] }
+    }
+}

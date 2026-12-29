@@ -1,13 +1,21 @@
-# Torus Mesh
+# HEKAU
 
-Torus is a private messaging project in the IRIS Home repository. Home and
+HEKAU is a private messaging project in the IRIS Home repository. Home and
 IRIS Voice are clients. Neither host owns the messaging engine or either
 persona key. The network-denied Vault keeps both keys.
 
-**v3.12 · Wave 0 · 7b stopped.** A signed reply can still describe an
-older decision. Torus needs independent evidence of the latest decision
-before it can safely resume. No live use.
-See the [standalone witness trial](wave0/evidence/recovery-v3.12.md).
+**v3.13 · Wave 0 · T0.2.7b · Recovery held.** A receipt tells us what
+happened. A separate, current permission determines what may happen next.
+[Restoring a policy file](wave0/authorization_lab/README.md) revived an
+old approval in a disposable trial. [The new contracts](design.md#owner-checkpoints)
+require independent evidence of the latest decision, permission and effect.
+The [latest Windows test](wave0/acceptance_order/README.md) preserved one
+acceptance after a client restore. Restoring the destination as well allowed
+a repeat. CT-46, CT-47 and CT-53–55 remain open. No live use.
+
+HEKAU retains the historical Torus names for the project directory, Core,
+protocols, signed identities, fixtures and historical evidence. A branding
+change never moves credentials or resets authority.
 
 | Start here | Purpose |
 | --- | --- |

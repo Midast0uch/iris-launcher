@@ -1,0 +1,59 @@
+namespace physical_destination
+
+// Read-only CNG subset. The controller pins the issuer independently
+// against the original terminal inventory. No signing or enrollment API.
+extern service Receipt {
+    fn load(alg: u64,base: u64,@ptr kind: [u16],mut key: u64,@ptr body: [u8],n: u32,flags: u32) -> i32 = "BCryptImportKeyPair"
+    fn destroy(key: u64) -> i32 = "BCryptDestroyKey"
+    fn verify(key: u64,pad: u64,@ptr digest: [u8],n: u32,@ptr sig: [u8],size: u32,flags: u32) -> i32 = "BCryptVerifySignature"
+    fn open(mut alg: u64,@ptr name: [u16],impl: u64,flags: u32) -> i32 = "BCryptOpenAlgorithmProvider"
+    fn release(alg: u64,flags: u32) -> i32 = "BCryptCloseAlgorithmProvider"
+    fn hash(alg: u64,key: u64,key_size: u32,@ptr bytes: [u8],size: u32,@ptr mut out: [u8],n: u32) -> i32 = "BCryptHash"
+}
+
+fn exact_file(dir: str,name: str,mut b: [u8]) -> bool needs { Lab,std.sys.Host } {
+    let h = acquire(dir,name,false,false)
+    if h == 0 { return false }
+    let n = 0u32
+    let cap = b.len.to_u32()
+    let ok = Lab.read(h,mut b,cap,mut n,0) != 0 && n+1 == cap
+    Lab.close(h) != 0 && ok
+}
+
+fn attested(sha: u64,key: u64,record: str,sig: [u8]) -> bool needs { Receipt } {
+    let bytes = "HKT1|authority-incarnation1|destination-incarnation1|attempt1|$record"
+    let h = [0u8;32]
+    Receipt.hash(sha,0,0,bytes,bytes.len.to_u32(),mut h[0..32],32) == 0 &&
+        Receipt.verify(key,0,h[0..32],32,sig,64,0) == 0
+}
+
+// Bind the two signed positions to the exact public pin, prior policy,
+// decision and event. Pin and proof files never leave the private lab.
+fn prior_result(dir: str) -> str needs { Receipt,Lab,std.sys.Host } {
+    let b = [0u8;73]
+    let proof = [0u8;129]
+    if !exact_file(dir,"pin",mut b[0..73]) || !exact_file(dir,"proof",mut proof[0..129]) { return "" }
+    let p = policy_base()
+    let d = decided()
+    let pending = "HKO1|$p|$d|pending"
+    let terminal = read_fixture(dir,"order")
+    if terminal != "$pending|offer-send|accepted" && terminal != "$pending|offer-close|closed" { return "" }
+    let sha = 0u64
+    let ec = 0u64
+    let key = 0u64
+    let sha_name = std.sys.utf8_to_utf16_nul("SHA256")
+    let ec_name = std.sys.utf8_to_utf16_nul("ECDSA_P256")
+    let kind = std.sys.utf8_to_utf16_nul("ECCPUBLICBLOB")
+    if Receipt.open(mut sha,sha_name.view_of(),0,0) != 0 { return "" }
+    defer { let _ = Receipt.release(sha,0) }
+    if Receipt.open(mut ec,ec_name.view_of(),0,0) != 0 { return "" }
+    defer { let _ = Receipt.release(ec,0) }
+    if Receipt.load(ec,0,kind.view_of(),mut key,b[0..72],72,0) != 0 { return "" }
+    defer { let _ = Receipt.destroy(key) }
+    if !attested(sha,key,pending,proof[0..64]) || !attested(sha,key,terminal,proof[64..128]) { return "" }
+    let id = [0u8;32]
+    if Receipt.hash(sha,0,0,b[0..72],72,mut id[0..32],32) != 0 { return "" }
+    let issuer: str = ""
+    std.enc.push_hex(mut issuer,id[0..32],32)
+    "HKX1|$issuer|$terminal"
+}

@@ -1,0 +1,9 @@
+Package {
+    name: "dest_lab"
+    version: "0.1.0"
+    entry: "dest_lab.main"
+    ffi: Ffi {
+        symbols: ["GetModuleFileNameW","CreateFileW","ReadFile","CloseHandle","WriteFile","FlushFileBuffers","GetCurrentProcess","TerminateProcess"]
+        windows: Link { libs: ["kernel32"] }
+    }
+}

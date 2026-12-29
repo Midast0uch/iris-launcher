@@ -1,0 +1,56 @@
+namespace physical_destination
+
+// Offline courier control. Emit a fresh correlation value per request.
+// Check the exact bytes returned against a separately retained value after
+// restarting from the original pending fixture. Never infer permission.
+extern service Windows {
+    fn random(alg: u64,@ptr mut data: [u8],n: u32,flags: u32) -> i32 = "BCryptGenRandom"
+    fn file(@ptr path: [u16],access: u32,share: u32,security: u64,mode: u32,flags: u32,template: u64) -> u64 = "CreateFileW"
+    fn read(file: u64,@ptr mut data: [u8],len: u32,mut n: u32,ov: u64) -> i32 = "ReadFile"
+    fn close(file: u64) -> i32 = "CloseHandle"
+}
+
+fn read_fixed(name: str) -> str needs { Windows,std.sys.Host } {
+    let path = std.sys.utf8_to_utf16_nul(name)
+    let h = Windows.file(path.view_of(),2147483648,1,0,3,2097280,0)
+    if h == 18446744073709551615 { return "" }
+    let data = [0u8;256]
+    let n = 0u32
+    let tail = [0u8;1]
+    let extra = 0u32
+    let valid = Windows.read(h,mut data[0..256],256,mut n,0) != 0 && n > 0 && n < 256 &&
+        Windows.read(h,mut tail[0..1],1,mut extra,0) != 0 && extra == 0
+    if Windows.close(h) == 0 || !valid { return "" }
+    std.bytes.to_str(data[0..n.to_u64()]) ?? ""
+}
+
+fn run(args: Vec<str>) -> u8 needs { Windows,std.sys.Host } fails { std.sys.IoError } {
+    if args.len() != 1 { return 2 }
+    let op = args[0]
+    if op == "fixture" { std.sys.Stdio.write_out(pending())?; return 10 }
+    if read_fixed("pending.bin") != pending() { return 21 }
+    if op == "lookup" { std.sys.Stdio.write_out(lookup())?; return 11 }
+    if op == "issue" {
+        let buf = [0u8;16]
+        if Windows.random(0,mut buf[0..16],16,2) != 0 { return 22 }
+        let nonce: str = ""
+        std.enc.push_hex(mut nonce,buf[0..16],16)
+        std.sys.Stdio.write_out(nonce)?
+        return 12
+    }
+    if op != "check" { return 2 }
+    let nonce = read_fixed("nonce.txt")
+    if !nonce_valid(nonce) { return 23 }
+    let answer = read_fixed("answer.txt")
+    if answer == "" { return 30 }
+    if answer == observation(nonce,false) { return 40 }
+    if answer == observation(nonce,true) { return 41 }
+    32
+}
+
+pub fn main() -> u8 {
+    provide { Windows,std.sys.Host } {
+        std.sys.Stdio.eprintln("Recovery HELD. Synthetic status only.")
+        run(std.os.args()) catch { std.sys.IoError { .. } => 39 }
+    }
+}

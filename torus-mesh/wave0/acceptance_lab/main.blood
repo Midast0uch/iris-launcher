@@ -1,0 +1,200 @@
+namespace acceptance_lab
+
+// Windows disposable control only. One public fixture, no real credentials,
+// network, provider, notifications or recovery path. After initialization
+// writers lock owner first and hold all state handles through the final flush.
+extern service Lab {
+    fn image(module: u64,@ptr mut path: [u16],size: u32) -> u32 = "GetModuleFileNameW"
+    fn create_dir(@ptr path: [u16],security: u64) -> i32 = "CreateDirectoryW"
+    fn file(@ptr path: [u16],access: u32,share: u32,security: u64,mode: u32,flags: u32,template: u64) -> u64 = "CreateFileW"
+    fn read(file: u64,@ptr mut data: [u8],len: u32,mut n: u32,ov: u64) -> i32 = "ReadFile"
+    fn write(file: u64,@ptr data: [u8],len: u32,mut n: u32,ov: u64) -> i32 = "WriteFile"
+    fn flush(file: u64) -> i32 = "FlushFileBuffers"
+    fn close(file: u64) -> i32 = "CloseHandle"
+    fn now() -> u64 = "GetTickCount64"
+    fn sleep(ms: u32) = "Sleep"
+    fn error() -> u32 = "GetLastError"
+    fn process() -> u64 = "GetCurrentProcess"
+    fn terminate(process: u64,status: u32) -> i32 = "TerminateProcess"
+}
+
+fn root_dir() -> str needs { Lab } {
+    let path = [0u16;512]
+    let n = Lab.image(0,mut path[0..512],512)
+    if n == 0 || n >= 512 { return "" }
+    let image = std.sys.utf16_slice_to_utf8(path[0..n.to_u64()]) catch { std.sys.Utf16Invalid { .. } => return "" }
+    if !image.starts_with("D:\\") || !image.ends_with("\\hk-order\\lab.exe") { return "" }
+    (try std.text.strip_suffix(image,"\\lab.exe")).ok() ?? ""
+}
+
+fn acquire(root: str,name: str,create: bool,write: bool) -> u64 needs { Lab,std.sys.Host } {
+    let path = std.sys.utf8_to_utf16_nul("$root\\$name.hk-lab")
+    let h = Lab.file(path.view_of(),if write { 3221225472 } else { 2147483648 },0,0,if create { 1 } else { 3 },2097280,0)
+    if h == 18446744073709551615 { return 0 }
+    h
+}
+
+fn save(h: u64,bytes: [u8]) -> bool needs { Lab } {
+    let n = 0u32
+    Lab.write(h,bytes,bytes.len.to_u32(),mut n,0) != 0 && n.to_u64() == bytes.len && Lab.flush(h) != 0
+}
+
+// All three files bind one synthetic action and grant. A valid owner
+// extension is R (reservation 2), C (claim 1), CD or CDR. Only the
+// destination can have an A suffix. Reads leave each handle at EOF.
+fn record(h: u64,header: str) -> u8 needs { Lab } {
+    let buf = [0u8;256]
+    let used = 0u64
+    while used < 256 {
+        let got = 0u32
+        if Lab.read(h,mut buf[used..256],(256u64-used).to_u32(),mut got,0) == 0 { return 255 }
+        if got == 0 { break }
+        used = used+got.to_u64()
+    }
+    let prefix: [u8] = header
+    let n = prefix.len
+    if used >= 256 || used < n || used > n+3 { return 255 }
+    for i in 0..n { if buf[i] != prefix[i] { return 255 } }
+    if used == n { return 0 }
+    if used == n+1 && buf[n] == 82 { return 1 }
+    if used == n+1 && buf[n] == 65 { return 5 }
+    if buf[n] != 67 { return 255 }
+    if used == n+1 { return 2 }
+    if buf[n+1] != 68 { return 255 }
+    if used == n+2 { return 3 }
+    if buf[n+2] == 82 { return 4 }
+    255
+}
+
+fn put(dir: str,name: str,body: str) -> bool needs { Lab,std.sys.Host } {
+    let h = acquire(dir,name,true,true)
+    if h == 0 { return false }
+    let ok = save(h,body)
+    Lab.close(h) != 0 && ok
+}
+
+fn matches(dir: str,name: str,body: str) -> bool needs { Lab,std.sys.Host } {
+    let h = acquire(dir,name,false,false)
+    if h == 0 { return false }
+    let ok = record(h,body) == 0
+    Lab.close(h) != 0 && ok
+}
+
+// One-shot process rendezvous outside the data being restored. GO cannot
+// confer approval. A fresh directory is required for every paused reader.
+fn pause_at(dir: str) -> bool needs { Lab,std.sys.Host } {
+    if !put(dir,"ready","READY") { return false }
+    let start = Lab.now()
+    while Lab.now()-start < 10000 {
+        if matches(dir,"go","GO") { return Lab.now()-start < 10000 }
+        Lab.sleep(10)
+    }
+    false
+}
+
+fn stop(code: u32) -> u8 needs { Lab } {
+    let _ = Lab.terminate(Lab.process(),code)
+    65
+}
+
+fn transition(op: str,dir: str,binding: str,owner: u64,grant: u64,sink: u64) -> u8 needs { Lab,std.sys.Host } {
+    let phase = record(owner,"owner|$binding")
+    if phase > 4 { return 24 }
+    if record(grant,"grant|$binding") != 0 { return 25 }
+    let delivery = record(sink,"sink|$binding")
+    if delivery != 0 && delivery != 5 { return 26 }
+    let accepted = delivery == 5
+    if (phase <= 1 && accepted) || (phase >= 3 && !accepted) { return 27 }
+
+    // A restored claim can never create another delivery. Leave a partial
+    // claim in place for explicit reconciliation, even if a receipt exists.
+    if phase == 2 {
+        if accepted { return 43 }
+        return 42
+    }
+    if op == "inspect" {
+        if phase == 0 { return 40 }
+        if phase == 1 { return 41 }
+        if phase == 3 { return 44 }
+        return 45
+    }
+    if op == "reserve" {
+        if phase == 1 || phase == 4 { return 11 }
+        if !save(owner,"R") { return 29 }
+        return 12
+    }
+    // A past completed outcome can be reported while 2 is pending, but
+    // it must never start a new action. Neither branch appends anything.
+    if accepted { return 15 }
+    if phase == 1 { return 31 }
+    if op == "precheck" { return 50 }
+    if op == "locked" && !pause_at(dir) { return 35 }
+    if !save(owner,"C") { return 29 }
+    if op == "stop-claim" { return stop(86) }
+    if !save(sink,"A") { return 29 }
+    if op == "stop-accept" { return stop(87) }
+    if !save(owner,"D") { return 29 }
+    16
+}
+
+fn serialized(op: str,dir: str,store: str,binding: str) -> u8 needs { Lab,std.sys.Host } {
+    let query = op == "inspect" || op == "precheck"
+    let owner = acquire(store,"owner",false,!query)
+    if owner == 0 {
+        if Lab.error() == 32 { return 36 }
+        return 20
+    }
+    let grant = acquire(store,"grant",false,false)
+    let rc = 21u8
+    if grant != 0 {
+        let sink = acquire(store,"sink",false,!query && op != "reserve")
+        rc = 22
+        if sink != 0 {
+            rc = transition(op,dir,binding,owner,grant,sink)
+            if Lab.close(sink) == 0 { rc = 28 }
+        }
+        if Lab.close(grant) == 0 { rc = 28 }
+    }
+    if Lab.close(owner) == 0 { return 28 }
+    rc
+}
+
+fn run(args: Vec<str>) -> u8 needs { Lab,std.sys.Host } {
+    let dir = root_dir()
+    if dir.len == 0 || args.len() != 1 { return 2 }
+    let op = args[0]
+    let store = "$dir\\state"
+    let binding = "HKA1|scopeX|writer1|final1|event1|outputA|policy1|sink1|"
+    let reply = "read|$binding"
+    if op == "seed" {
+        let path = std.sys.utf8_to_utf16_nul(store)
+        if Lab.create_dir(path.view_of(),0) == 0 { return 19 }
+        if !put(store,"grant","grant|$binding") || !put(store,"sink","sink|$binding") ||
+            !put(store,"owner","owner|$binding") { return 29 }
+        // Issue the same public reply only after observing the baseline.
+        if serialized("inspect",dir,store,binding) != 40 || !put(store,"reply",reply) { return 29 }
+        return 10
+    }
+    if op == "go" {
+        if !matches(dir,"ready","READY") || !put(dir,"go","GO") { return 35 }
+        return 17
+    }
+    if op == "reserve" || op == "inspect" { return serialized(op,dir,store,binding) }
+    if op != "apply" && op != "delayed" && op != "checked" && op != "locked" &&
+        op != "stop-claim" && op != "stop-accept" { return 2 }
+    if op == "delayed" && !pause_at(dir) { return 35 }
+    if !matches(store,"reply",reply) { return 23 }
+    if op == "checked" {
+        let prior = serialized("precheck",dir,store,binding)
+        if prior != 50 { return prior }
+        if !pause_at(dir) { return 35 }
+    }
+    serialized(op,dir,store,binding)
+}
+
+pub fn main() -> u8 {
+    provide { Lab,std.sys.Host } {
+        std.sys.Stdio.eprintln("Recovery HELD. Synthetic ordering trial only.")
+        run(std.os.args())
+    }
+}

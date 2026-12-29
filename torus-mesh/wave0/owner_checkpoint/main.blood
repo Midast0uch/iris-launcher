@@ -1,0 +1,99 @@
+namespace owner_checkpoint
+
+// HEKAU 7b, Windows public evidence only. No store writes or recovery path.
+// A reviewed report identifies historical observations. Its text is never parsed.
+extern service Evidence {
+    fn file(@ptr path: [u16],access: u32,share: u32,security: u64,mode: u32,flags: u32,template: u64) -> u64 = "CreateFileW"
+    fn read(file: u64,@ptr mut data: [u8],len: u32,mut n: u32,ov: u64) -> i32 = "ReadFile"
+    fn close(file: u64) -> i32 = "CloseHandle"
+    fn open(mut alg: u64,@ptr name: [u16],impl: u64,flags: u32) -> i32 = "BCryptOpenAlgorithmProvider"
+    fn release(alg: u64,flags: u32) -> i32 = "BCryptCloseAlgorithmProvider"
+    fn hash(alg: u64,key: u64,key_size: u32,@ptr bytes: [u8],size: u32,@ptr mut out: [u8],n: u32) -> i32 = "BCryptHash"
+}
+
+fn digest(alg: u64,data: [u8]) -> str needs { Evidence } {
+    let sum = [0u8;32]
+    if data.len == 0 || data.len > 8192 ||
+        Evidence.hash(alg,0,0,data,data.len.to_u32(),mut sum[0..32],32) != 0 { return "" }
+    let hex: str = ""
+    std.enc.push_hex(mut hex,sum[0..32],32)
+    hex
+}
+
+// Fixed filenames inside an isolated lab. Read a bounded regular fixture
+// with no write sharing. Require EOF, including after any short read.
+fn file_digest(alg: u64,name: str) -> str needs { Evidence,std.sys.Host } {
+    let path = std.sys.utf8_to_utf16_nul(name)
+    let h = Evidence.file(path.view_of(),2147483648,1,0,3,2097280,0)
+    if h == 18446744073709551615 { return "" }
+    let data = [0u8;8193]
+    let used = 0u64
+    let ok = false
+    while used < 8193 {
+        let got = 0u32
+        if Evidence.read(h,mut data[used..8193],(8193u64-used).to_u32(),mut got,0) == 0 { break }
+        if got == 0 { ok = true; break }
+        used = used + got.to_u64()
+    }
+    if Evidence.close(h) == 0 || !ok { return "" }
+    digest(alg,data[0..used])
+}
+
+// Exact public HKC1 evidence only. ASCII, lowercase hashes, no trailing LF.
+// Steps record the write followed by its two independent process reads.
+fn receipt(seq: u32,file_hash: str,report_hash: str) -> str {
+    let rows = if seq == 1 { "02,03,05" } else { "06,07,11" }
+    let commit = "df44d3d824692f031207b7f078058032f2407de2"
+    "HKCO1|bcb3010456f540eaaa0543aac6985562|lab|$seq|final|$file_hash|$commit|$report_hash|$rows"
+}
+
+fn trial(alg: u64,args: Vec<str>) -> u8 needs { Evidence,std.sys.Host } fails { std.sys.IoError } {
+    let capture = args.len() == 1 && args[0] == "capture"
+    if !capture && (args.len() != 2 || args[0] != "compare") { return 2 }
+    let report = file_digest(alg,"mac-checkpoint-lab-v3.12.md")
+    if report != "26e419d3178ebcfb6fdb8046046d985cbe88de3d07d84b19f3fcdbdde8520032" { return 20 }
+    let first = "e4fd6e48e5a876544f5a2eb016e6e91b3f657fee0244d4184d553b6759240ade"
+    let second = "ad17f61bcc10791c1851a7da07bb5d7dff02e4eeca37aa06ef8112a63976c555"
+    let changed = "2a1e221658e8c58615ef8fde3cf5b9527f58a62f2c9b04d50ae6365ea0181bd2"
+    let file = file_digest(alg,"application.record")
+    if file == "" { return 21 }
+    if capture {
+        if file != first && file != second { return 22 }
+        let seq = if file == first { 1u32 } else { 2u32 }
+        std.sys.Stdio.write_out(receipt(seq,file,report))?
+        return 0
+    }
+    let retained = file_digest(alg,"owner.receipt")
+    if retained == "" { return 23 }
+    // The experiment varies the externally held pin independently of the files.
+    // No pin is inferred from disk and no old receipt automatically becomes current.
+    if args[1].len != 64 || args[1] != retained { return 24 }
+    let older: [u8] = receipt(1,first,report)
+    let newer: [u8] = receipt(2,second,report)
+    let a = digest(alg,older)
+    let b = digest(alg,newer)
+    if a == "" || b == "" { return 25 }
+    if retained != a && retained != b { return 26 }
+    if file != first && file != second && file != changed { return 27 }
+    let observed = if retained == a { 1u32 } else { 2u32 }
+    let local = if file == first { 1u32 } else { 2u32 }
+    std.sys.Stdio.write_out("receipt=$observed file=$local\n")?
+    if local < observed { return 31 }
+    if local > observed { return 32 }
+    let expected = if observed == 1 { first } else { second }
+    if file != expected { return 33 }
+    std.sys.Stdio.write_out("agreement_only\n")?
+    0
+}
+
+pub fn main() -> u8 {
+    provide { Evidence,std.sys.Host } {
+        std.sys.Stdio.eprintln("Recovery HELD. Public historical comparison only.")
+        let alg = 0u64
+        let sha = std.sys.utf8_to_utf16_nul("SHA256")
+        if Evidence.open(mut alg,sha.view_of(),0,0) != 0 { return 25 }
+        let rc = trial(alg,std.os.args()) catch { std.sys.IoError { .. } => 34 }
+        if Evidence.release(alg,0) != 0 { return 25 }
+        rc
+    }
+}

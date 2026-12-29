@@ -1,0 +1,8 @@
+# Keep local profiles, build products and Xcode account data out of Home.
+*
+!.gitignore
+!Inputs/
+!Inputs/Info.plist
+!Inputs/HekauCheckpoint.entitlements
+!HekauCheckpoint.xcodeproj/
+!HekauCheckpoint.xcodeproj/project.pbxproj

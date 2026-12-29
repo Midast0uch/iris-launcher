@@ -1,0 +1,13 @@
+Package {
+    name: "mac_checkpoint"
+    version: "0.1.0"
+    entry: "mac_checkpoint.main"
+    ffi: Ffi {
+        symbols: [
+            "open","pread","close","dlsym","CFDictionaryCreate","CFRelease",
+            "CFStringCreateWithBytes","CFDataCreate","CFDataGetTypeID","CFGetTypeID","CFEqual",
+            "SecItemCopyMatching","SecItemAdd","SecItemUpdate"
+        ]
+        macos: Link { frameworks: ["Security","CoreFoundation"] }
+    }
+}

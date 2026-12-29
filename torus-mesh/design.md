@@ -1,6 +1,6 @@
-# Design: Torus Core — people first
+# HEKAU design · Torus Core — people first
 
-Status: v3.12 for requirements.md v3.12. D45 applies to every wave.
+Status: v3.13 for requirements.md v3.13. D45 applies to every wave.
 Follow [AGENTS.md](AGENTS.md) for ongoing maintenance.
 **[proof]** marks a design that still needs evidence on the target platform.
 
@@ -71,7 +71,7 @@ pairing and chat, with separate grants, stores and audiences.
 
 Use separate builds and disposable stores for the two Wire revisions. Neither
 is approved for release. Identify the loaded provider by revision and binary hash.
-D61–D83 and D85–D99 apply together. The v3.5 proposal check remains open. In v3.6 the
+D61–D83 and D85–D106 apply together. The v3.5 proposal check remains open. In v3.6 the
 recipient could not inspect the complete authenticated Welcome context at
 7b (REQ-41 AC18). In v3.7 Bouncy Castle showed the changed extension in
 memory but lacked a supported complete participant restore. The v3.8 Wire
@@ -81,8 +81,8 @@ nor joint rollback protection follows from that receipt. The v3.9 mls-kmp
 trial exposed an automatic merge on a returning local commit. In v3.10 an
 older snapshot allowed a second local decision. The v3.11 signed control
 matched stale evidence when both views rewound. Keep 7b stopped at CT-46.
-Retain the AC18 and AC24–27 gaps and require AC30–61. Keep 7c and live chat
-blocked. Windows evidence cannot qualify Linux or macOS.
+Retain the AC18 and AC24–27 gaps and require AC30–68. Keep 7c and live chat
+blocked. Windows evidence cannot qualify Linux or macOS. See [owner checkpoints](#owner-checkpoints).
 
 | Role | Wire revision | OpenMLS fork | UniFFI |
 | --- | --- | --- | --- |
@@ -488,7 +488,7 @@ MLS suite, review status and interoperability results.
 | Relay list | public relays | one is slow or closes | a setting |
 | File servers | public Blossom | limits or deletion hurt | a setting |
 | iroh relay | owner's relay | traffic grows | a setting |
-| MLS provider | Isolated trials under D66 and D72 | API, security or maintenance failure | D60–D83 and D85–D99. Reprove admission, restart, delivery, interoperability and migration before a swap |
+| MLS provider | Isolated trials under D66 and D72 | API, security or maintenance failure | D60–D83 and D85–D106. Reprove admission, restart, delivery, interoperability and migration before a swap |
 | Direct link | iroh | a better transport exists | one module in `iris-mesh` |
 | Calls | T6.1 result | quality or upkeep | one module plus call set-up version |
 | Key protection | Windows first | Additional OS target or OS change | One Blood Vault boundary with separately qualified native controls under D63 |
@@ -688,7 +688,7 @@ Do not render unrecognized application bytes or fall back to plaintext.
 | Queued | Durable encrypted local record. Cancel only if dispatch has never started. |
 | Sending | Dispatch started. An interrupted attempt may already have reached a relay. Reconcile before retry. |
 | Accepted | A relay accepted the message. This says nothing about the recipient’s device. |
-| Delivered | D81 verified the recipient device's confirmation for this exact message. Show only confirmed recipients. No read status. |
+| Delivered | D81 verified durable acceptance of this exact message by the recipient device. Show only confirmed recipients. No read status. |
 | Failed | Show the cause and whether retry is safe. Distinguish unknown outcome from confirmed rejection. |
 | Cancelled | Local cancellation won the race with first dispatch. Never submit this ID. |
 
@@ -1067,7 +1067,7 @@ unresolved effects without reissuing them. No automatic re-enrollment.
 the standalone binary, provider and runtime pins, protocol and store formats,
 hardware interfaces and transfer history. Track the owner, supported targets,
 revision, credentials, restore boundaries, measured results and outstanding
-risks in the qualification matrix. Repeat affected CT-46–52 after dependency,
+risks in the qualification matrix. Repeat affected CT-46–55 after dependency,
 firmware, OS, policy, credential and schema changes and at each AC29 review.
 Rehearse interrupted upgrades and reject a downgrade that could restore old
 authority. Keep the CT-46 failure and v3.11 joint rewind as regression cases.
@@ -1131,9 +1131,11 @@ separately. Apply D58 only to trusted devices. Follow D59 for loss or replacemen
 
 1. The user selects messages and asks IRIS.
 2. The Vault identifies the model and local or cloud destination and records the grant.
-3. The Vault requests only those messages and passes them to the backend in the turn,
-   marked EXTERNAL, in the reference zone.
-4. Before every disclosure, output or automatic dispatch, compare the current
+3. Before the first handoff, compare the current grant revision, actor,
+   membership, selected records and destination with the approved work.
+   Serialize the check and release against revocation in the Vault. Pass
+   only approved messages to the backend, marked EXTERNAL in the reference zone.
+4. Before each further disclosure, output or automatic dispatch, compare the current
    grant revision, actor, chat membership and destination with the approved work.
    Serialize revocation and release in the Vault. Stop pending work on
    mismatch, suppress late results and require fresh approval. A standing read
@@ -1213,7 +1215,7 @@ negotiated peer format independent of the DLL version. No provider switch
 may grant authority, repeat a dispatch or erase an unresolved operation.
 
 Use a separate build, binding, process, database and test directory per pin.
-Repeat CT-28 through CT-52 on affected paths. Recheck decrypt outcomes,
+Repeat CT-28 through CT-55 on affected paths. Recheck decrypt outcomes,
 cancellation, ownership and callback completion. Reject unknown responses
 without disclosing content or claiming delivery.
 Distinguish explicit rejection from timeout after possible acceptance. Keep
@@ -1279,7 +1281,7 @@ candidate as a control, interoperability peer or potential durable engine
 with distinct evidence for each role. Require one deployable configuration
 to pass authenticated inspection and finalization, complete restart,
 device storage, fault recovery, independent interoperability and the other
-applicable CT-28–39 security and maintenance gates. Apply CT-40–52 before
+applicable CT-28–39 security and maintenance gates. Apply CT-40–55 before
 selection and replacement. Identify the exact build,
 platform, dependencies, storage format, independent peer and supported save,
 abort, reopen and migration operations. Separate partial, unsupported and
@@ -1339,7 +1341,7 @@ interface. Distinguish a source function from an API callable in Blood.
   D73. A Wire test against its own OpenMLS fork cannot establish independence.
 
 Build any missing supported integration under D45. Keep each revision in
-its own isolated test store. Repeat the affected CT-28–42, CT-44–52 and D76 before
+its own isolated test store. Repeat the affected CT-28–42, CT-44–55 and D76 before
 selection. Apply D71 before cutover. Never change providers to bypass a
 failed check or to clear unresolved work.
 
@@ -1664,8 +1666,209 @@ Contract tests (each proven to fail on a broken build first):
   incompatible versions. Repeat CT-46–51 under the affected configurations
   and record each missing result before any release decision.
 
+- CT-53 REQ-41 AC62–63. Compare independently reconstructed historic
+  receipts and check who authenticated each one. Challenge an old responsive
+  reader with and without a surviving later decision. Substitute a different
+  decision at the same sequence. Drop the reference and rewind every copy.
+  Record the indistinguishable match separately. Require a hold whenever
+  independence or the current binding cannot be established.
+- CT-54 REQ-41 AC64–66. Follow a single protected change from approval
+  to acceptance. Race changes and interrupt every durable boundary. Repeat
+  after a lost reply, restoring the client, claim, policy and destination
+  separately and together. Count actual destination events. Test a stale
+  empty answer and delayed valid reply. Neither can authorize a repeat.
+  Exercise the [policy comparison](#policy-comparison) in both orders.
+  Restart both readers on identical pre-acceptance records. Vary only the
+  surviving evidence using the [restart cases](#restart-evidence).
+  Compare both mixed approval and decision pairs. Pause after recognition,
+  revoke access and compare all caller-visible outputs for a known event
+  and an absent one. Preserve internal evidence independently of the reply.
+- CT-55 REQ-41 AC67–68. Partition during transfer, interrupt each step,
+  reconnect both writers and restore the former authority. Test offline
+  access, loss, incompatible upgrade and rollback. Require preserved work,
+  explicit exclusion and a current reopen under the new authority or a
+  visible hold. Repeat on each supported target and declared failure set.
+
 Two-node tests: a local relay and two `iris-mesh` programs on one PC for every change
 (target: about a minute); two real PCs before each release.
 
 Adversary tests per release: 1,000 chat requests, forged signer reply, oversize
 record, replayed invite, removed member, injected instructions, look-alike names.
+
+## Owner checkpoints
+
+**Evidence and custody (D100–D101, CT-53) [proof].** An owner checkpoint
+is the durable record of what the enrolled authority has committed for a
+scope. Extend D85–D94 within the same authority. Do not add a second writer,
+a mandatory hosted service or a dependency on Home, IRIS or GitHub.
+Blood owns the state transitions. Established providers authenticate the
+records. Neither persona key leaves the network-denied main Vault.
+
+| Evidence | Permitted conclusion | Limit |
+| --- | --- | --- |
+| [Retrospective HKCO1 comparison](wave0/owner_commit_lab/README.md) | Both reconstructions agree on the same bytes | Unsigned and captured after the fact |
+| [Stage E challenge](wave0/evidence/ct47-stage-e.md) | The enrolled test credential answered a new challenge | A restored ledger can still answer |
+| [Separate Keychain trial](wave0/mac_checkpoint/README.md) | A surviving entry can distinguish a changed application file | Same-device restoration remains unqualified |
+| [Destination observation](wave0/physical_destination/README.md) | Evidence about one event in the observed store | An older store can report an empty history |
+| Independently maintained owner record | Current decision only for its enrolled scope and proven failures | Requires continuous participation and proof that the record survived |
+
+Identify which combination of client, authority, grant history, destination,
+backups and hardware can be restored together. Test against the actual
+failure boundary. A separate path or process only demonstrates separation
+of inputs. A device that could rewind with every other copy cannot qualify
+for that failure. With no surviving distinction, identical old inputs are
+indistinguishable. Keep that path disabled even when signatures verify.
+Never use the test controller's knowledge as a production signal.
+
+**Participation (D102, CT-54) [proof].** Protect a transition if restoring
+it could change authority, membership, an accepted group state or permission
+to repeat an effect. Include related grants, revocations, authority transfer
+and the destination claim. A draft and a permitted read of independently
+verified local history do not advance the record. D78 still governs access.
+REQ-4 AC3 permits ordinary delegated use in existing chats with the main
+PC offline only while all required rights and evidence remain current.
+Recovery, promotion and release subject to D78 always require fresh main
+Vault checks over private IPC. Hold when unavailable. Delegation cannot
+waive that requirement.
+
+Use D86's exact binding and versioned encoding. Keep authority incarnation,
+decision sequence, policy revision and per-effect status distinct. Bind the
+predecessor, current policy commitment, approval, candidate, destination
+and output to the decision. Bind each claim to that decision and a stable
+event ID. Keep the same event identity across permission changes. Send only
+opaque commitments and necessary metadata to the witness. Retain protected
+candidate bytes under D87. A counter alone cannot identify the decision.
+
+The current writer orders every covered change. A copied checkpoint is a
+lower bound if any change could bypass it. A local denial takes effect
+immediately. Show a requested revocation as pending until the authority
+durably orders it. Never promise remote revocation before that point.
+Refuse dependent use when current authority cannot be reached or proved.
+Do not acknowledge a grant or final result ahead of durable participation.
+
+**Interrupted actions (D103, CT-54) [proof].** Under D94 persist the exact
+reservation and then its explicit authorized final decision. Reopen and
+verify each before reporting success. Claim each effect durably before
+dispatch. At the destination order acceptance with a unique durable record
+for the event. Bind the recorded outcome to the exact request. Record
+completion only after verifying that outcome. The local claim and remote
+acceptance can fail separately. Neither is an atomic transaction across hosts.
+
+| Last known evidence | Safe behavior |
+| --- | --- |
+| Reservation, missing final or conflicting successor | Read the existing decision. Hold dependent work. No automatic finalization |
+| Final without recoverable candidate or current rights | Preserve the historical decision. Withhold release |
+| Claim without a confirmed outcome | Query the exact destination without mutation. Hold on silence, ambiguity or a stale empty reading |
+| Exact durable acceptance | Reconcile the original claim once. Suppress the same effect even after regrant |
+| Disagreement about identity, output, authority or scope | Preserve both records and suspend the affected operation |
+
+### Policy comparison
+
+The [Windows comparison](wave0/policy_lab/README.md) blocked an older
+approval with a surviving revocation. A current grant alone did not stop a
+repeat when the decision and destination both rewound. Test these separately.
+The [local order trial](wave0/acceptance_order/README.md) also reproduced
+a repeat after a complete rewind. It compared denial bytes after a change
+to history access. It did not measure timing or a remote destination.
+
+**Permission at acceptance (D104, CT-54) [proof].** Recheck D78 under the
+same ordering rule as the destination's irreversible acceptance. Include
+the enrolled authority, current grant and revocation history, exact policy
+revision, access state, eligibility, expiry, audience, output and approval.
+An earlier read can become stale before use. For a remote destination require
+a proven common ordering of acceptance and revocation with durable duplicate
+suppression. A caller lock or an extra network read cannot establish this.
+If the destination cannot participate, hold that effect.
+
+At the actual commit point, bind the stable event ID and exact decision
+to the authority incarnation, effective policy revision and commitment,
+and durable position. Authenticate the acceptance and revocation positions
+in the same continuing history. A sequence allocated upstream establishes
+only request order. Where the systems cannot commit together, require
+proof that the previous writer is excluded and all outstanding acceptances
+are resolved before confirming revocation. Busy, timeout or partition
+leaves it pending. An unverifiable order keeps dependent work on hold.
+
+```text
+authority_order {scope_ref, authority_generation, position, predecessor_ref,
+                 entry_kind, policy_revision, policy_digest, decision_ref?,
+                 effect_ref?, destination_ref?, outcome?, proof_ref}
+```
+
+Use the authority_order record for each grant, revocation, claim
+and acceptance. Within a scope and authority generation, a position has
+one predecessor and one entry. At transfer link to the frozen prior head.
+Claim and acceptance entries require a decision, stable effect reference
+and destination. An acceptance also requires the durable outcome. Check
+the proof and policy binding on every entry. Never treat a missing field
+on one of those entries as a default or as an empty history.
+
+**Disclosure after recognition.** Reconciliation can recognize an event
+internally. Before answering, recheck the caller's separate history right
+under the same ordering rule through response release. On revocation
+discard any prepared answer. Give the same permitted denial regardless
+of whether an event exists. Compare status, response bytes, metadata,
+visible logs and notifications. Assess observable timing separately.
+An approval to send grants no right to read history. A read cannot change
+the destination or renew an earlier approval.
+
+| Starting condition or ordering | Required observation |
+| --- | --- |
+| Current permission and exact decision | One acceptance, retry suppressed |
+| Restored old grant and surviving revocation, including after restart | No new acceptance. Internal history remains recognizable |
+| Local denial and older positive reference | Deny. Never overwrite either side to make them agree |
+| Missing, partial, substituted or wrong-scope reference | Hold without creating or repairing a reference |
+| Same rights granted at a later revision | Refuse stale approval and decision. Require both renewed for an unconsumed action |
+| Revocation completes after preliminary check but before acceptance | Deny even with a previously valid response |
+| Acceptance wins before revocation | Preserve the one acceptance. Suppress repeats. Deny subsequent actions |
+| Every grant record rewound | Retain the stale-match failure. No qualification for joint restore |
+| Claim and destination both rewound, policy still current | Require a surviving independent claim or hold. An undetectable repeat disqualifies the path |
+| History right revoked after lookup | Same caller-visible denial for present and absent events. No receipt or alert |
+
+### Restart evidence
+
+**An event and the latest order require separate proof (D103, CT-54).**
+An independently retained, authenticated receipt can disprove a restored
+history that ends before that event. It cannot establish the latest
+permission or rule out later changes. Require the following receipt fields
+in addition to the order entry. References must resolve to the exact
+authenticated records under D81 and D87.
+
+```text
+acceptance_receipt {scope_ref, destination_incarnation, authority_generation,
+                    effect_ref, output_commitment, decision_commitment,
+                    policy_revision, position, outcome=accepted, proof_ref}
+continuity_checkpoint {scope_ref, authority_generation, position,
+                       ordered_prefix_commitment, predecessor_ref, proof_ref}
+```
+
+Bind the authority generation to its enrolled incarnation. Verify checkpoint
+continuity from enrollment through any transfer. Cover pending work and
+revocations as well as acceptances. Require evidence that the event belongs
+to that history. A digest alone requires the matching authenticated event
+and proof of inclusion. An equal position with different content is a
+conflict. The newest number seen by either reader cannot settle it.
+
+Commit acceptance and independently surviving evidence together, or persist
+an independent pending claim before the effect. In the latter case every
+writer must honor that claim until authenticated reconciliation resolves
+it. A crash before the receipt is stored can leave the claim unresolved.
+Delaying the reply cannot prevent that failure.
+
+| Surviving evidence with both readers restored | Required result |
+| --- | --- |
+| Exact later acceptance receipt alone | Detect stale history, prevent repetition and hold decisions requiring the latest order |
+| Pending claim alone | Preserve uncertainty and block repeat. No claim of acceptance |
+| Absent, conflicting or unverifiable evidence | Hold. Never infer non-delivery or repair by sending again |
+| Independently current history containing the exact acceptance | Recognize the past outcome only. Check current permissions separately before use or disclosure |
+| Every reference can rewind together | Record the indistinguishable case. Disable recovery for that boundary |
+
+**Transfer and upkeep (D105–D106, CT-55) [proof].** Extend D97's frozen
+transfer to include policy history, outstanding claims, exact decisions
+and destination outcomes. Verify exclusion before activation. Reopen the
+successor and challenge the retired writer. Uncertain exclusion, loss or
+missing continuity requires D98 suspension. Show what remains usable,
+what evidence is missing and how to seek explicit recovery. A replacement
+starts no new history for an unresolved action. Apply D99 to every authority,
+destination and supported combination. Record what can rewind together,
+what survived, the actual number of effects and any untested failure.

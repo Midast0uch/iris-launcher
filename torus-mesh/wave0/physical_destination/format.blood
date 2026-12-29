@@ -1,0 +1,48 @@
+namespace physical_destination
+
+// Single-use synthetic fixture. The physical trial uses its own run label
+// so neither the Windows-only event nor its earlier replies can match.
+fn event() -> str {
+    "HKD1|run02-arm64|scopeX|epoch1|actor1|authority1|seq1|op1|event1|accept|sink1|outputA"
+}
+
+fn pending() -> str {
+    let id = event()
+    "pending|$id"
+}
+
+fn lookup() -> str {
+    let id = event()
+    "lookup|$id"
+}
+
+fn header() -> str { "destination|HKD1|run02-arm64|sink1|" }
+
+fn entry() -> str {
+    let id = event()
+    "accepted|$id"
+}
+
+fn observation(nonce: str,found: bool) -> str {
+    let id = event()
+    let status = if found { "recorded" } else { "no-record" }
+    "observation|$id|$nonce|$status"
+}
+
+fn nonce_valid(nonce: str) -> bool {
+    let bytes: [u8] = nonce
+    if bytes.len != 32 { return false }
+    for i in 0..32 {
+        let b = bytes[i]
+        if !(b >= 48 && b <= 57) && !(b >= 97 && b <= 102) { return false }
+    }
+    true
+}
+
+fn inspect(record: str) -> u8 {
+    let first = header()
+    let second = entry()
+    if record == first { return 0 }
+    if record == "$first$second" { return 1 }
+    2
+}

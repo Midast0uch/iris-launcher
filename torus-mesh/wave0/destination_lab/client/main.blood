@@ -1,0 +1,43 @@
+namespace dest_lab
+
+extern service Random {
+    fn fill(alg: u64,@ptr mut data: [u8],n: u32,flags: u32) -> i32 = "BCryptGenRandom"
+}
+
+// One request per process. The operator relays stdout to query.exe, then
+// returns exactly one response on stdin and closes it. No status is cached.
+fn run(args: Vec<str>) -> u8 needs { Files,Random,std.sys.Host } fails { std.sys.IoError } {
+    if args.len() != 1 { return 2 }
+    let id = event()
+    let expected = "pending|$id"
+    if args[0] == "fixture" {
+        std.sys.Stdio.write_out(expected)?
+        return 10
+    }
+    if args[0] != "observe" { return 2 }
+    if existing(fixed_path("client")) != expected { return 21 }
+    let buf = [0u8;16]
+    if Random.fill(0,mut buf[0..16],16,2) != 0 { return 22 }
+    let nonce: str = ""
+    std.enc.push_hex(mut nonce,buf[0..16],16)
+    let ask = request()
+    std.sys.Stdio.write_out("$ask\n$nonce\n")?
+    let data = std.bytes.Bytes.new()
+    while data.len() < 256 {
+        let room = 256u64-data.len()
+        if std.sys.Stdio.read_in_max(mut data,room)? == 0 { break }
+    }
+    if data.len() == 0 { return 30 }
+    if data.len() >= 256 { return 31 }
+    let response = std.bytes.to_str(data.view_of()) ?? ""
+    if response == outcome(nonce,true) { return 41 }
+    if response == outcome(nonce,false) { return 40 }
+    32
+}
+
+pub fn main() -> u8 {
+    provide { Files,Random,std.sys.Host } {
+        std.sys.Stdio.eprintln("Recovery HELD. Observation only.")
+        run(std.os.args()) catch { std.sys.IoError { .. } => 39 }
+    }
+}

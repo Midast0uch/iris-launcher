@@ -1,0 +1,9 @@
+Package {
+    name: "owner_checkpoint"
+    version: "0.1.0"
+    entry: "owner_checkpoint.main"
+    ffi: Ffi {
+        symbols: ["CreateFileW","ReadFile","CloseHandle","BCryptOpenAlgorithmProvider","BCryptCloseAlgorithmProvider","BCryptHash"]
+        windows: Link { libs: ["kernel32","bcrypt"] }
+    }
+}

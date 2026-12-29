@@ -1,0 +1,9 @@
+Package {
+    name: "acceptance_lab"
+    version: "0.1.0"
+    entry: "acceptance_lab.main"
+    ffi: Ffi {
+        symbols: ["GetModuleFileNameW","CreateDirectoryW","CreateFileW","ReadFile","WriteFile","FlushFileBuffers","CloseHandle","GetTickCount64","Sleep","GetLastError","GetCurrentProcess","TerminateProcess"]
+        windows: Link { libs: ["kernel32"] }
+    }
+}

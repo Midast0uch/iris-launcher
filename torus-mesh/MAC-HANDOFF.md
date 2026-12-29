@@ -1,4 +1,54 @@
-# Torus Mesh Wave 0 handoff for Apple Silicon
+# HEKAU · Apple Silicon handoff
+
+**29 December 2026 · Spec v3.13 · Wave 0 · T0.2.7b · Recovery held.**
+
+The original Mac build and Stage E are complete as historical controls.
+Keep the enrolled witness, application identity, Keychain group, protocol
+names and both generations unchanged. Do not rerun setup after a rename.
+The two persona keys remain in the network-denied Windows Vault.
+
+Read [maintenance](AGENTS.md), [requirements](requirements.md) REQ-41 AC62–68,
+[owner checkpoints](design.md#owner-checkpoints) and [the 7b plan](tasks.md).
+Compare [Stage E](wave0/evidence/ct47-stage-e.md), [the Mac receipts](wave0/evidence/owner-checkpoint-v3.12/README.md),
+[the Windows comparison](wave0/owner_commit_lab/README.md) and
+[the authorization trial](wave0/authorization_lab/README.md). Read the
+[separate policy comparison](wave0/policy_lab/README.md) and the
+[Windows ordering and disclosure controls](wave0/acceptance_order/README.md).
+Use a verified matching revision for new work. Older bundles remain evidence
+for their own revisions only.
+
+The Mac design review raised the need to check history access at reply
+time. CT-54 now requires this check. The follow-up review distinguished
+a surviving acceptance receipt from proof of the latest order. The
+[restart cases](design.md#restart-evidence) require both readers to start
+with the same older history. Vary only the independent evidence.
+The [Windows restart control](wave0/restart_lab/README.md) reproduced
+the same pending result on both sides of acceptance. A later retained
+history exposed the rewind. Two equally old histories still agreed.
+The [Windows terminal control](wave0/terminal_lab/README.md) tested a
+delayed request after acceptance or closure.
+The [Mac terminal comparison](wave0/evidence/mac-terminal-v3.13.md) is
+complete. All nine exits agreed. Preserve the original archive and the
+separate verification copy. Use LF line endings for future Mac manifests.
+The original witness and Keychain stay untouched.
+The [Windows transfer control](wave0/transfer_lab/README.md) stopped
+delayed requests while a shared record remained current. Restoring its
+earlier bytes let the former writer act again. The open question is
+whether a separate destination can enforce exclusion during a partition.
+The [Windows coverage comparison](wave0/coverage_lab/README.md) required
+both writers to check a coordinator and two destinations. Restoring one
+destination no longer allowed a repeat. Restoring all three still did.
+No Mac rerun requested. CT-51 and CT-55 remain open.
+An old destination can report no record.
+Neither an empty result nor a previous acceptance permits sending again.
+No live rollout, fresh enrollment, hardware change or recovery is authorized.
+Keep issue #1 for sanitized design questions and results only. Exchange no
+trial values there. Owner approvals stay in the original private sessions.
+
+## Archived v3.12 instructions
+
+The remainder records the original probe procedure for reproducibility.
+It is not a current work order.
 
 **28 December 2026 · v3.12 · T0.2.7b remains blocked.** Link the existing Blood objects and run only the credential-free Mac probe. Success establishes that macOS can load the executable and call the Apple random number and SHA-256 services. Enrollment and independent recovery remain separate tests.
 

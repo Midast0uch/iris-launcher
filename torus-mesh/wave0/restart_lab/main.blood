@@ -1,0 +1,146 @@
+namespace physical_destination
+
+// HKO1 is the prior local experiment's complete single-event test vector.
+// Each prefix has a fixed predecessor and an exact position. The only
+// acceptance is under revision 1. No caller-supplied data is ever signed.
+fn order_at(i: u64) -> str {
+    let p = policy_base()
+    let d = decided()
+    let g = "HKO1|$p|$d"
+    if i == 0 { return g }
+    if i == 1 { return "$g|claim1" }
+    let a = "$g|claim1|accepted"
+    if i == 2 || i == 3 { return a }
+    if i == 4 { return "$a|revoke2" }
+    if i == 5 { return "$a|revoke2|allow3" }
+    if i == 6 { return "$a|revoke2|allow3|revoke4" }
+    ""
+}
+
+// Each proof is a fixed-width CNG signature over a distinct role and
+// the full literal prefix. Two equal positions can have different history.
+fn frame_hash(sha: u64,i: u64,mut digest: [u8]) -> bool needs { RestartCng } {
+    if i > 6 { return false }
+    let names = ["start1","pending2","receipt3","head3","head4","head5","head6"]
+    let role = names[i]
+    let prefix = order_at(i)
+    let frame = "HKR1|destination-incarnation1|authority-incarnation1|$role|$prefix"
+    RestartCng.hash(sha,0,0,frame,frame.len.to_u32(),mut digest,32) == 0
+}
+
+fn retain(sha: u64,key: u64,journal: u64,i: u64) -> bool needs { Lab,RestartCng } {
+    let hash = [0u8;32]
+    let sig = [0u8;64]
+    let n = 0u32
+    if !frame_hash(sha,i,mut hash[0..32]) { return false }
+    if RestartCng.sign(key,0,hash[0..32],32,mut sig[0..64],64,mut n,0) != 0 || n != 64 { return false }
+    save(journal,sig[0..64])
+}
+
+fn commit(sha: u64,key: u64,journal: u64,sink: u64,op: str) -> u8 needs { Lab,RestartCng } {
+    if read_all(sink) != order_at(0) { return 26 }
+    if !retain(sha,key,journal,0) || !retain(sha,key,journal,1) { return 29 }
+    if op == "stop-pending" { return stop(85) }
+    if !save(sink,"|claim1") || !save(sink,"|accepted") { return 29 }
+    if op == "stop-accept" { return stop(87) }
+    if !retain(sha,key,journal,2) { return 29 }
+    if op == "stop-receipt" { return stop(88) }
+    if !retain(sha,key,journal,3) { return 29 }
+    let changes = ["|revoke2","|allow3","|revoke4"]
+    for j in 0..3 {
+        if !save(sink,changes[j]) || !retain(sha,key,journal,j+4) { return 29 }
+    }
+    16
+}
+
+// New fixtures only. The writer has no recovery or retry entry point.
+// The retained stream must be created and flushed before an effect.
+fn issue(sha: u64,key: u64,root: str,op: str) -> u8 needs { Lab,RestartCng,std.sys.Host } {
+    let dir = "$root\\state"
+    if !matches(dir,"candidate",target()) || !matches(dir,"decision",decided()) ||
+        !matches(dir,"approval",approved()) || !matches(dir,"policy",policy_base()) ||
+        !matches(dir,"access","unlocked") || !matches(dir,"clock","100") { return 33 }
+    let h = acquire(root,"proof",true,true)
+    if h == 0 { return 19 }
+    let sink = acquire("$root\\owner-order","order",false,true)
+    let rc = 42u8
+    if sink != 0 {
+        rc = commit(sha,key,h,sink,op)
+        if Lab.close(sink) == 0 { rc = 28 }
+    }
+    if Lab.close(h) == 0 { return 28 }
+    rc
+}
+
+fn read_binary(root: str,name: str,mut data: [u8]) -> u64 needs { Lab,std.sys.Host } {
+    let h = acquire(root,name,false,false)
+    if h == 0 { return 0 }
+    let used = 0u64
+    let size = data.len
+    while used < size {
+        let n = 0u32
+        if Lab.read(h,mut data[used..size],(size-used).to_u32(),mut n,0) == 0 {
+            used = 0
+            break
+        }
+        if n == 0 { break }
+        used = used+n.to_u64()
+    }
+    if Lab.close(h) == 0 || used == data.len { return 0 }
+    used
+}
+
+fn valid_entry(sha: u64,key: u64,i: u64,sig: [u8]) -> bool needs { RestartCng } {
+    let hash = [0u8;32]
+    frame_hash(sha,i,mut hash[0..32]) && RestartCng.verify(key,0,hash[0..32],32,sig,64,0) == 0
+}
+
+// No reader operation mutates state or authorizes action or disclosure.
+// A verified prefix establishes history up to its position only. Truncation
+// at a prior valid boundary cannot be detected without another reference.
+fn inspect_proof(sha: u64,key: u64,root: str) -> u8 needs { Lab,RestartCng,std.sys.Host } {
+    let b = [0u8;449]
+    let n = read_binary(root,"proof",mut b[0..449])
+    if n == 0 { return 42 }
+    if n%64 != 0 { return 43 }
+    if n == 64 && valid_entry(sha,key,2,b[0..64]) { return 46 }
+    let count = n/64
+    for i in 0..count {
+        let at = 64*i
+        if !valid_entry(sha,key,i,b[at..at+64]) { return 43 }
+    }
+    if count == 1 { return 40 }
+    if count == 2 { return 41 }
+    if count == 3 { return 46 }
+    if !matches(root,"prefix",order_at(count-1)) { return 44 }
+    if count == 4 { return 47 }
+    if count == 5 { return 48 }
+    if count == 6 { return 49 }
+    50
+}
+
+// Only this single fixed chain is legal. A higher position is relevant
+// only when the authenticated literal prefix at each prior step matches.
+// A common rewind can still yield a match. Return no authority either way.
+fn inspect_restart(sha: u64,key: u64,root: str,op: str) -> u8 needs { Lab,RestartCng,std.sys.Host } {
+    let paired = op == "caller-head" || op == "destination-head"
+    let role = if op == "caller" || op == "caller-head" { "caller" } else { "destination" }
+    if !matches(root,role,order_at(0)) { return 26 }
+    let local = inspect_proof(sha,key,root)
+    if !paired || local < 47 { return local }
+    let retained = inspect_proof(sha,key,"$root\\reference")
+    if retained < 47 { return 51 }
+    if retained == local { return 52 }
+    if retained > local { return 53 }
+    54
+}
+
+pub fn main() -> u8 {
+    provide { Lab,RestartCng,std.sys.Host } {
+        std.sys.Stdio.eprintln("Recovery HELD. Synthetic restart only.")
+        let args = std.os.args()
+        let root = root_dir()
+        if args.len() != 1 || root.len == 0 { return 2 }
+        run_restart(root,args[0])
+    }
+}

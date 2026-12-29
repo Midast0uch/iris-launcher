@@ -1,6 +1,6 @@
-# Torus Core maintenance instructions
+# HEKAU · Torus Core maintenance instructions
 
-Applies to Torus v3.12 work throughout implementation and after release.
+Applies to HEKAU v3.13 work throughout implementation and after release.
 Read the repository rules, then requirements.md, design.md and tasks.md.
 Use this checklist for every Torus change, including work in other directories.
 The contract IDs in design.md define the tests. Keep work evidence with the
@@ -81,7 +81,7 @@ a required vendor service, hosted certificate authority or custom crypto.
    Measure startup, memory and packaging cost. Disable failed paths.
    Never add custom Java or Rust glue or depend on private fields.
 7. Under D70, qualify one exact provider build on each target against all
-   applicable CT-28–39 and CT-41–52 cases. Record storage
+   applicable CT-28–39 and CT-41–55 cases. Record storage
    format, dependencies and unsupported or untested operations. Keep API
    review, isolated inspection, independent peer results and production
    qualification separate. Record shared MLS implementations explicitly.
@@ -123,7 +123,7 @@ a required vendor service, hosted certificate authority or custom crypto.
 - Under D77, track supported Wire and OpenMLS interfaces independently.
   Record the first missing operation and revision addressing it. Replay
   retained failures for inspection, promotion, pending inventory, uncertain
-  handoff and reopen. Repeat affected CT-28–42, CT-44–52 and AC39 in isolation.
+  handoff and reopen. Repeat affected CT-28–42, CT-44–55 and AC39 in isolation.
   Apply D71 before cutover. Never switch automatically.
 
 ## Shutdown and recovery (D67–D69, D74, D75)
@@ -168,7 +168,7 @@ a required vendor service, hosted certificate authority or custom crypto.
 
 ## Group operations (D61, D62, D65)
 
-- Keep T0.2.7b stopped at REQ-41 AC18 and AC24–27. Require AC30–61 for
+- Keep T0.2.7b stopped at REQ-41 AC18 and AC24–27. Require AC30–68 for
   qualification and replacement. Preserve the v3.6 path-only Commit
   and plain Welcome controls alongside the RequiredCapabilities variants.
   The same visible roster and epoch hid different contexts. Repeat both
@@ -351,7 +351,7 @@ their own contracts pass.
   options. Require AC59 for continuity or explicit fresh admission under D71
   where needed. A replacement credential cannot settle prior delivery.
 - D99 tracks witness builds, platforms, interfaces, credentials, record
-  formats and restore boundaries under D91. Repeat affected CT-46–52
+  formats and restore boundaries under D91. Repeat affected CT-46–55
   during AC29 reviews and on changes. Rehearse interrupted upgrades,
   incompatible versions and withdrawn support. Preserve evidence and
   suspend affected paths until requalified. Never silently downgrade.
@@ -361,6 +361,32 @@ beside the CT-46 failure. The signer and verifier shared one parent.
 A fresh signature over the old reservation matched after joint rewind.
 Repeat with a complete older generation and independent authority loss.
 This trial leaves CT-47 and the 7b stop open.
+
+## Owner checkpoints (D100–D106, REQ-41 AC62–68)
+
+- Record who controls each store and which copies can rewind together.
+  Advance protected changes through the enrolled writer. A copied receipt,
+  newer timestamp, signed read or separate process cannot establish continuity.
+- Verify current authority at the destination. Count actual events across
+  lost replies, interrupted claims and retries. Preserve the negative tests
+  for stale empty destinations, restored grants and jointly restored readers.
+  Test revocation before and during acceptance. A renewed grant needs a new
+  exact approval and decision and cannot duplicate an accepted effect.
+  Bind acceptance and revocation to verified positions at the destination.
+  Test both mixed revisions. Revoke history access after lookup and check
+  that a caller cannot distinguish a present record from an absent one.
+  Record output, notification and timing coverage separately.
+  Keep acceptance receipts distinct from evidence of the latest order.
+  Repeat the restart cases after storage changes. Interrupt between actual
+  acceptance and receipt persistence. Verify that a surviving claim blocks
+  repeats whenever independent evidence cannot commit with the effect.
+- Before transfer, freeze and reconcile current policy, pending work and
+  claims. Verify exclusion, reopen and refusal of the old writer. Repeat
+  CT-53–55 after changes to custody, ordering, grants, storage or destinations.
+  Attach hashes, failure boundaries and limitations to the release record.
+- Keep the historical Torus technical identifiers. Public coordination
+  carries sanitized discussion only. No runtime, evidence trust, owner
+  approval or permission depends on a Git issue or agent message.
 
 ## Before changing a path
 
@@ -395,6 +421,9 @@ gap and implement the spec case in Blood before claiming coverage.
 | Offline recovery and maintenance (D90, D91) | CT-49. Start offline with sufficient, absent, unavailable and stale evidence. Interrupt upgrade, rotate credentials, revoke and replace the witness. | Verify preserved work, visible holds, healthy independent chats and exclusion of the old writer. Reconcile before release. |
 | Standalone witness (D92–D94) | CT-50. Enroll and restart independently. Race two authorized claims, substitute a candidate and lose the reply. Rewind to an older complete record. | Verify scoped access, one durable successor, idempotent replies and suspension on unresolved freshness. |
 | Hardware and transfer (D95–D97) | CT-51. Test packaged callers, equal-generation substitution, crashes, reset and interrupted transfers. Reconnect both authorities. | Prove exact decision continuity and exclusion of the old writer. Keep unverified targets disabled. |
+| Owner continuity (D100, D101) | CT-53. Restore each copy and all copies. | Identify surviving evidence or suspend use. |
+| Authorization and effects (D102–D104) | CT-54. Lose replies, restore policy, race revocation. | No stale approval, repeat or unconfirmed release. |
+| Transfer and upkeep (D105, D106) | CT-55. Interrupt transfer and reconnect old writers. | One proven authority or hold. Repeat per target. |
 | Offline operation and upkeep (D98, D99) | CT-52. Disconnect, lose, revoke, upgrade and replace the witness. Return the original device after recovery. | Preserve verified work, reject stale authority and prove continuity or explain the hold. Record support and retest evidence. |
 | Home boundary (D84) | REQ-28 AC11. Repeat independent builds, launch and host denial after repository, packaging or integration changes. | Record exact source and input hashes, clean checkout results and denied access without a grant. |
 | Credential lifecycle | Reopen after cleanup and test each affected chat separately. Replay an old grant and inspect leftover packages. | CT-21/28/30/31/32. No spare pairing packages or stale grants. Preserve unrelated groups. Recheck actual sender keys after restart. |
@@ -415,7 +444,7 @@ gap and implement the spec case in Blood before claiming coverage.
    other pinned dependencies monthly under design.md. Recheck licences, build
    provenance, target support, upstream fixes and offline mirrors. Rehearse
    disrupted delivery, restore and compatibility on the supported branch.
-   Repeat CT-31 through CT-52 monthly and on changes to the provider,
+   Repeat CT-31 through CT-55 monthly and on changes to the provider,
    binding, runtime, platform, policy, storage, delivery path or witness.
    Repeat affected gates on hardware, enrollment, transfer and witness
    lifecycle changes. Record an owner, date, fixes and native results per

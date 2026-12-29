@@ -1,0 +1,237 @@
+namespace physical_destination
+
+// Windows disposable control only. One public fixture, no real credentials,
+// network, provider, notifications or recovery path. After initialization
+// writers lock policy first and hold that handle through the final flush.
+extern service Lab {
+    fn image(module: u64,@ptr mut path: [u16],size: u32) -> u32 = "GetModuleFileNameW"
+    fn create_dir(@ptr path: [u16],security: u64) -> i32 = "CreateDirectoryW"
+    fn file(@ptr path: [u16],access: u32,share: u32,security: u64,mode: u32,flags: u32,template: u64) -> u64 = "CreateFileW"
+    fn read(file: u64,@ptr mut data: [u8],len: u32,mut n: u32,ov: u64) -> i32 = "ReadFile"
+    fn write(file: u64,@ptr data: [u8],len: u32,mut n: u32,ov: u64) -> i32 = "WriteFile"
+    fn flush(file: u64) -> i32 = "FlushFileBuffers"
+    fn close(file: u64) -> i32 = "CloseHandle"
+    fn now() -> u64 = "GetTickCount64"
+    fn sleep(ms: u32) = "Sleep"
+    fn error() -> u32 = "GetLastError"
+    fn process() -> u64 = "GetCurrentProcess"
+    fn terminate(process: u64,status: u32) -> i32 = "TerminateProcess"
+}
+
+fn root_dir() -> str needs { Lab } {
+    let path = [0u16;512]
+    let n = Lab.image(0,mut path[0..512],512)
+    if n == 0 || n >= 512 { return "" }
+    let image = std.sys.utf16_slice_to_utf8(path[0..n.to_u64()]) catch { std.sys.Utf16Invalid { .. } => return "" }
+    if !image.starts_with("D:\\") || !image.ends_with("\\hk-permission\\lab.exe") { return "" }
+    (try std.text.strip_suffix(image,"\\lab.exe")).ok() ?? ""
+}
+
+fn acquire(root: str,name: str,create: bool,write: bool) -> u64 needs { Lab,std.sys.Host } {
+    let path = std.sys.utf8_to_utf16_nul("$root\\$name.hk-lab")
+    let h = Lab.file(path.view_of(),if write { 3221225472 } else { 2147483648 },0,0,if create { 1 } else { 3 },2097280,0)
+    if h == 18446744073709551615 { return 0 }
+    h
+}
+
+fn save(h: u64,bytes: [u8]) -> bool needs { Lab } {
+    let n = 0u32
+    Lab.write(h,bytes,bytes.len.to_u32(),mut n,0) != 0 && n.to_u64() == bytes.len && Lab.flush(h) != 0
+}
+
+fn read_all(h: u64) -> str needs { Lab } {
+    let buf = [0u8;512]
+    let used = 0u64
+    while used < 512 {
+        let n = 0u32
+        if Lab.read(h,mut buf[used..512],(512u64-used).to_u32(),mut n,0) == 0 { return "" }
+        if n == 0 { return std.bytes.to_str(buf[0..used]) ?? "" }
+        used = used+n.to_u64()
+    }
+    ""
+}
+
+fn read_fixture(dir: str,name: str) -> str needs { Lab,std.sys.Host } {
+    let h = acquire(dir,name,false,false)
+    if h == 0 { return "" }
+    let s = read_all(h)
+    if Lab.close(h) == 0 { return "" }
+    s
+}
+
+fn put(dir: str,name: str,body: str) -> bool needs { Lab,std.sys.Host } {
+    let h = acquire(dir,name,true,true)
+    if h == 0 { return false }
+    let ok = save(h,body)
+    Lab.close(h) != 0 && ok
+}
+
+fn matches(dir: str,name: str,body: str) -> bool needs { Lab,std.sys.Host } {
+    let h = acquire(dir,name,false,false)
+    if h == 0 { return false }
+    let ok = read_all(h) == body
+    Lab.close(h) != 0 && ok
+}
+
+// One-shot process rendezvous outside the data being restored. GO cannot
+// confer approval. A fresh directory is required for every paused reader.
+fn pause_at(dir: str) -> bool needs { Lab,std.sys.Host } {
+    if !put(dir,"ready","READY") { return false }
+    let start = Lab.now()
+    while Lab.now()-start < 10000 {
+        if matches(dir,"go","GO") { return Lab.now()-start < 10000 }
+        Lab.sleep(10)
+    }
+    false
+}
+
+fn stop(code: u32) -> u8 needs { Lab } {
+    let _ = Lab.terminate(Lab.process(),code)
+    65
+}
+
+// Only a fixed private comparison. Historical observation does not assign
+// a grant or write a destination. No answer or protected body is printed.
+fn history(dir: str) -> u8 needs { Lab,std.sys.Host } {
+    let nonce = read_fixture(dir,"nonce")
+    if !nonce_valid(nonce) || !matches(dir,"prior",pending()) { return 23 }
+    let answer = read_fixture(dir,"answer")
+    if answer == observation(nonce,true) { return 41 }
+    if answer == observation(nonce,false) { return 40 }
+    24
+}
+
+fn target() -> str {
+    "device12|scopeX|actor1|epoch1|sink1|audience1|op2|event2|outputB"
+}
+
+fn policy_base() -> str {
+    "HKG1|device12|scopeX|actor1|sink1|audience1|member|send|expiry200|allow1"
+}
+
+fn approved() -> str {
+    let b = target()
+    "approval|$b|revision1"
+}
+
+fn decided() -> str {
+    let b = target()
+    "final|authority1|from1|to2|$b|revision1"
+}
+
+fn original() -> str {
+    let a = entry()
+    "local-sink|$a"
+}
+
+fn seed(dir: str) -> u8 needs { Lab,std.sys.Host } {
+    let path = std.sys.utf8_to_utf16_nul(dir)
+    if Lab.create_dir(path.view_of(),0) == 0 { return 19 }
+    if !put(dir,"access","unlocked") || !put(dir,"clock","100") ||
+        !put(dir,"candidate",target()) || !put(dir,"approval",approved()) ||
+        !put(dir,"decision",decided()) || !put(dir,"sink",original()) ||
+        !put(dir,"policy",policy_base()) { return 29 }
+    10
+}
+
+// Exact revision, never visible rights alone. The three transitions are
+// disposable stand-ins for an authority, independent of receipt contents.
+fn revision(s: str) -> u8 {
+    let a = policy_base()
+    if s == a { return 1 }
+    if s == "$a|revoke2" { return 2 }
+    if s == "$a|revoke2|allow3" { return 3 }
+    if s == "$a|revoke2|allow3|revoke4" { return 4 }
+    0
+}
+
+fn change(policy: u64,rev: u8,op: str) -> u8 needs { Lab } {
+    if op == "regrant" {
+        if rev != 2 { return 37 }
+        if !save(policy,"|allow3") { return 29 }
+        return 13
+    }
+    if rev != 1 && rev != 3 { return 37 }
+    let delta = if rev == 1 { "|revoke2" } else { "|revoke4" }
+    if !save(policy,delta) { return 29 }
+    12
+}
+
+// Never repair missing claims. A claimed but unconfirmed write is uncertain.
+// Duplicates are recognized by exact destination plus decision evidence.
+// Neither knowing the earlier accepted event nor issuing fresh approval
+// permits reissuing an event already recorded at this simulated sink.
+fn effect(dir: str,op: str,auth: u64,rev: u8,decision: u64,sink: u64) -> u8 needs { Lab,std.sys.Host } {
+    let record = read_all(decision)
+    let events = read_all(sink)
+    let first = original()
+    let b = target()
+    let final = decided()
+    if events != first && events != "$first|accepted|$b" { return 27 }
+    if op == "old" { return 15 }
+    if !matches(dir,"candidate",b) { return 26 }
+    let permit = read_all(auth)
+    let earlier = approved()
+    if op == "approve3" {
+        if rev != 3 || permit != earlier || record != final || events != first { return 37 }
+        if !save(auth,"|revision3") { return 29 }
+        if !save(decision,"|revision3") { return 29 }
+        return 14
+    }
+    let required = if op == "send3" { 3u8 } else { 1u8 }
+    let exact = if required == 3 { "$earlier|revision3" } else { earlier }
+    if rev != required || permit != exact { return 34 }
+    let expected = if required == 3 { "$final|revision3" } else { final }
+    if record == "$expected|claim|done" && events == "$first|accepted|$b" { return 15 }
+    if record != expected || events != first { return 27 }
+    if op == "precheck" { return 50 }
+    if op == "locked" && !pause_at(dir) { return 35 }
+    if !save(decision,"|claim") { return 29 }
+    if op == "stop-claim" { return stop(86) }
+    if !save(sink,"|accepted|$b") { return 29 }
+    if op == "stop-sink" { return stop(87) }
+    if !save(decision,"|done") { return 29 }
+    16
+}
+
+fn evaluate(dir: str,op: str,policy: u64) -> u8 needs { Lab,std.sys.Host } {
+    let rev = revision(read_all(policy))
+    if rev == 0 { return 25 }
+    if op == "revoke" || op == "regrant" { return change(policy,rev,op) }
+    if !matches(dir,"access","unlocked") { return 38 }
+    if op == "audit" { return history(dir) }
+    // Ordinary actions refuse revoked or expired grants before checking
+    // the history. Only the separate internal audit can see a past result.
+    if rev == 2 || rev == 4 { return 33 }
+    let tick = read_fixture(dir,"clock")
+    if tick != "100" && tick != "199" { return 33 }
+    if history(dir) != 41 { return 31 }
+    let write = op != "old" && op != "precheck" && op != "approve3"
+    let handles = [0u64;3]
+    let names = ["approval","decision","sink"]
+    let result = 0u8
+    for i in 0..3 {
+        let writable = if op == "approve3" { i < 2 } else { i != 0 && write }
+        handles[i] = acquire(dir,names[i],false,writable)
+        if handles[i] == 0 { result = 20u8+i.to_u8(); break }
+    }
+    if result == 0 { result = effect(dir,op,handles[0],rev,handles[1],handles[2]) }
+    for i in 0..3 {
+        let h = handles[2u64-i]
+        if h != 0 && Lab.close(h) == 0 { result = 28 }
+    }
+    result
+}
+
+// All cooperating mutations acquire this same handle first. An unlocked
+// preliminary check is never passed through to effect as authority.
+fn serialized(dir: str,op: str) -> u8 needs { Lab,std.sys.Host } {
+    let policy = acquire(dir,"policy",false,op == "revoke" || op == "regrant")
+    if policy == 0 {
+        if Lab.error() == 32 { return 36 }
+        return 25
+    }
+    let result = evaluate(dir,op,policy)
+    if Lab.close(policy) == 0 { return 28 }
+    result
+}

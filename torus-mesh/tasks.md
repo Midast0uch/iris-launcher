@@ -1,6 +1,6 @@
-# Tasks: Torus Core — people first
+# HEKAU tasks · Torus Core — people first
 
-For requirements.md v3.12 and design.md v3.12. Follow the [maintenance guide](AGENTS.md)
+For requirements.md v3.13 and design.md v3.13. Follow the [maintenance guide](AGENTS.md)
 for every change. A wave ends on real program evidence. Changes to the IRIS
 answer path also run the measured loop in IRIS Voice’s AGENTS.md §6.
 D45 and REQ-28 apply to every checkbox, including disposable proofs, tests, UI,
@@ -74,7 +74,7 @@ Three rules set the order:
 | Public: profiles, store | 8 | The app store goal | Everyone |
 | Together: agents, code, memory | 9 | IRIS works with IRIS | Everyone |
 
-At each provider change repeat D60–D99 and CT-31 through CT-52. Keep
+At each provider change repeat D60–D106 and CT-31 through CT-55. Keep
 unverified builds disabled. Windows is the first proof platform. Qualify
 Linux x86-64 and Apple Silicon macOS separately with native builds and
 cross-platform peers. Verify every additional CPU target independently.
@@ -137,6 +137,9 @@ their owning task. No unrun case counts as a pass.
   Keep the [file experiment](wave0/freshness/README.md) as a control.
   In v3.12 D92–D99 require a standalone Blood witness, one writer and
   explicit transfer. A single PC cannot qualify an independent device.
+  In v3.13 D100–D106 require a continuously participating owner authority
+  and separate proof of current permission at the destination. See the
+  [owner checkpoint contracts](design.md#owner-checkpoints).
   Keep Wire and OpenMLS as tracked alternatives. Build missing interfaces in Blood only where
   supported provider operations suffice. Never recreate MLS or cryptography.
   Separate a worker restart, termination of every Torus process,
@@ -164,7 +167,7 @@ their owning task. No unrun case counts as a pass.
        Verify Windows x64 loading from Blood without a JVM, handwritten foreign
        adapter, vendor account or public network. Reopen a keyed test database.
        Exercise provider shutdown, concurrent callbacks, refusal and cancellation.
-     - [ ] 7b CT-7, CT-28 and CT-30 through CT-52. Use synthetic identities exclusively.
+     - [ ] 7b CT-7, CT-28 and CT-30 through CT-55. Use synthetic identities exclusively.
        - [x] Exercise local pairing in isolated stores. Record the failed
          same-transaction retry and successful D56 control.
        - [x] Run separate network-denied endpoints with serialized data.
@@ -321,6 +324,16 @@ their owning task. No unrun case counts as a pass.
        - [ ] CT-51, D96 (AC58). Substitute a different checkpoint at equal
          generation. Test power loss, throttling, clear and replacement.
          Compare actual retained hardware evidence with the authorized bytes.
+       - [x] [Local transfer control](wave0/transfer_lab/README.md).
+         Windows interrupted all four phases and challenged the former
+         writer before the successor acted. Rewinding the continuing record
+         restored the old writer's ability to act. In six pairs of local
+         stores, a destination that missed the cutoff still accepted the
+         delayed action. CT-51 and CT-55 stay open.
+       - [x] [Windows destination coverage](wave0/coverage_lab/README.md).
+         Both writers now check the same three records in this local
+         control. Restoring one destination no longer permitted a repeat.
+         Restoring all three still did. No independent transfer credit.
        - [ ] CT-51, D97 (AC59). Interrupt each transfer phase. Prove the
          prior writer is excluded before the successor can advance. Partition
          and reconnect both paths. Never switch authority on timeout.
@@ -330,6 +343,48 @@ their owning task. No unrun case counts as a pass.
        - [ ] CT-52, D99 (AC61). Repeat joint rollback and compatibility
          checks on changes and during maintenance. Keep per-platform
          evidence, limitations and recovery procedures current.
+       - [x] Historical controls only. Compare [both receipts](wave0/owner_commit_lab/README.md)
+         and retain the [stale signed match](wave0/evidence/ct47-stage-e.md),
+         [lost reply](wave0/physical_destination/README.md) and
+         [revived grant](wave0/authorization_lab/README.md) cases.
+       - [ ] CT-53, D100–D101 (AC62–63). Inventory authority and restore
+         boundaries. Prove the exact current record survives the claimed
+         restore. Rewind every copy as the required negative comparison.
+       - [ ] CT-54, D102–D103 (AC64–65). Trace each protected update and
+         destination claim through one writer. Interrupt every durable
+         step. Reconcile by read only and count actual acceptances.
+       - [x] [Windows restart control](wave0/restart_lab/README.md).
+         Two cold readers held the same pending result before and after
+         acceptance. Signed histories agreed even after a joint rewind.
+         This verifies local behavior only. Independent custody stays open.
+       - [x] [Local acceptance and closure](wave0/terminal_lab/README.md).
+         One or zero acceptances survived a lost reply. Missing terminal
+         evidence held both readers. Former independent writers remain untested.
+       - [x] [Mac terminal reader](wave0/evidence/mac-terminal-v3.13.md).
+         All nine reported native exits match the retained Windows results.
+         No independent custody, current authority or writer exclusion credit.
+       - [ ] CT-54, D103 (AC65). Run the [restart cases](design.md#restart-evidence)
+         across an independent restore boundary with every writer participating.
+         Start with identical older inputs. Compare a surviving receipt, pending
+         claim, missing or conflicting evidence and a current continuing
+         history. Stop between acceptance and receipt persistence. Require
+         independent protection before the effect or in the same commit.
+       - [x] [Windows permission control](wave0/policy_lab/README.md).
+         A retained revocation blocked the old approval. Jointly restored
+         permissions and jointly restored effect records remain failures.
+       - [x] [Windows ordering and disclosure controls](wave0/acceptance_order/README.md).
+         The observed denial bytes matched for present and absent events.
+         Restoring the entire order allowed a repeat. No remote credit.
+       - [ ] CT-54, D104 (AC66). Test identical restored inputs against
+         separate permission records. Race both orders. Repeat at the
+         actual destination across independent restore and process loss.
+         Compare committed positions, count effects outside the restored
+         set and test both mixed approval and decision pairs. Revoke history
+         access between lookup and reply. Compare caller-visible denials
+         for present and absent events, including notifications and timing.
+       - [ ] CT-55, D105–D106 (AC67–68). Prove exclusive transfer, loss
+         handling, return of a retired writer and upgrade continuity.
+         Record each qualified target and each unsupported restore case.
        - [ ] D64. Trace one authorized writer from request to durable outcome.
          Keep policy, rights, operation records and release decisions in Blood.
          Keep MLS transitions inside established external implementations.
@@ -449,14 +504,14 @@ through `mesh.v1`. Each local account secret stays in its Vault.
   15, 18, 21 and 24 words as well as 12. Never truncate or replace an existing
   identity. Keep unsupported lengths local and setup pending under REQ-32.
 - [ ] T1.2 (REQ-19, REQ-41) Torus Core in the restricted `iris-mesh/` Blood package.
-  Implement D55–D99 and CT-30 through CT-52. Implement hello, open, dual admission, scoped actions, chat.send and chat.history.
+  Implement D55–D106 and CT-30 through CT-55. Implement hello, open, dual admission, scoped actions, chat.send and chat.history.
   Exercise `vault.v1` and `mesh.v1` (CT-1).
 - [ ] T1.3 (REQ-19 AC5) Vault supervises Mesh. Repeat CT-18 on the packaged pair.
   Verify both shutdown scopes. Keep existing backend supervisor tests green.
 - [ ] T1.4 (REQ-20 AC3) Keep chat history in Mesh's encrypted store. Keep the
   store key in the protected key ring and fail closed if unavailable.
   Verify D67–D69 at unlock, restart and lock. Never auto-resume a session.
-  Require D70–D99 before provider migration or replacement-device admission.
+  Require D70–D106 before provider migration or replacement-device admission.
 - [ ] T1.5 One-minute Blood test runner with two nodes and a local relay.
 - [ ] T1.6 (REQ-28) `[owner]` Verify mirrors of Blood, packages, selected MLS
   binding and fork, external providers, iroh and build inputs. Build offline.
@@ -489,9 +544,13 @@ was off, on two home networks, in the real app.
 - [ ] T2.7 (REQ-14, REQ-15, REQ-33) Implement the delivery table in design.md.
   Run CT-20 on the durable outbox, including full disk, cancellation and recovery.
   Record visible message counts and notifications, including identical new sends.
+  Apply CT-53–55 before releasing uncertain work. A restored outbox cannot
+  prove that an earlier send failed.
 - [ ] T2.9 (REQ-20 AC8-AC10) Backup to a file and restore on a clean PC. Test: lose the PC,
   keep the words and the file, get the contacts and history back. Run CT-21
   and show the REQ-34 exposure and recovery limits at setup and restore.
+  Report separately which history was restored and which current permissions
+  and decisions were verified under CT-53–55. Never resend from a backup.
 - [ ] T2.8 (REQ-5) Default relays from T0.4, editable in Settings; nothing published beyond
   delivery needs; the plain statement of what a relay can see.
 
@@ -499,6 +558,8 @@ was off, on two home networks, in the real app.
 
 **DONE =** Waves 1 and 2 pass. CT-1, CT-2, CT-7, CT-8, CT-11, CT-14 through CT-24
 (R1 cases), CT-26, CT-27 and the R1 adversary tests pass in a packaged build.
+Requalify applicable CT-46–55 on that exact build before outside use.
+Unverified restore paths remain disabled. All required 7b gates still apply.
 Complete the R1 licence, restore, signed update and dependency checks.
 Wave 3 can run beside Wave 2. **Nobody outside the owner's PCs joins before this.**
 
@@ -541,7 +602,7 @@ draft that the user sent. CT-3 through CT-6 and R2 cases of CT-20 through CT-22 
   notice and consent after membership changes. Test pending automatic sends,
   friend requests to IRIS, daily limits and late output after revocation.
 - [ ] T4.5 (REQ-21) Files, then voice notes. Repeat CT-24 and CT-29 for attachments.
-- [ ] T4.6 (REQ-4) Limited devices. Repeat CT-21 and CT-28 through CT-52 after
+- [ ] T4.6 (REQ-4) Limited devices. Repeat CT-21 and CT-28 through CT-55 after
   removal. Verify authority expiry, new credentials and offline peer catch-up.
 
 ## Wave 5 — Contacts feed (R3)

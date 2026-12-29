@@ -1,0 +1,100 @@
+namespace physical_destination
+
+// CT-51/55. A single simulated destination orders transfer and a distinct
+// unconsumed event. All cooperating processes use the same exclusive handle.
+// Only a fixed synthetic transfer is recognized. No real authority changes.
+fn transfer() -> str {
+    "T1|scopeX|writer1-to-writer2|generation2"
+}
+
+fn examine(root: str,h: u64,op: str) -> u8 needs { Lab,Receipt,std.sys.Host } {
+    let base = prior_result("$root\\prior")
+    if base.len == 0 { return 41 }
+    let s = read_all(h)
+    let prior_done = "$base|decide1:event3|effect1:event3"
+    let spent = s.starts_with(prior_done)
+    let predecessor = if spent { prior_done } else { base }
+    let tx = transfer()
+    let frozen = "$predecessor|freeze|$tx"
+    let checked = "$frozen|checked"
+    let excluded = "$checked|excluded"
+    let active = "$excluded|active"
+    let done = "$active|decide2:event3|effect2:event3"
+    if s == "$base|decide1:event3" || s == "$active|decide2:event3" { return 27 }
+    let stage = if s == predecessor { 0u8 }
+        else if s == frozen { 1u8 }
+        else if s == checked { 2u8 }
+        else if s == excluded { 3u8 }
+        else if s == active || (!spent && s == done) { 4u8 }
+        else { return 43 }
+    if op == "read" { return 50u8+stage }
+
+    // The surviving head is mandatory. Each old request is denied by
+    // generation before consulting its duplicate status after the cutoff.
+    if op == "old" || op == "old-check" || op == "old-stop" || op == "old-locked" ||
+        op == "old-lost" || op == "new" || op == "new-stop" || op == "new-lost" {
+        let next = op.starts_with("new")
+        if !next && stage >= 3 { return 33 }
+        if !next && stage != 0 { return 34 }
+        if next && stage != 4 { return 35 }
+        if next && (!matches("$root\\successor","snapshot",frozen) ||
+            prior_result("$root\\successor") != base) { return 44 }
+        if spent || s == done { return 15 }
+        if op == "old-check" { return 20 }
+        if op == "old-locked" && !pause_at(root) { return 39 }
+        if !save(h,if next { "|decide2:event3" } else { "|decide1:event3" }) { return 29 }
+        if op == "old-stop" || op == "new-stop" { return stop(86) }
+        if !save(h,if next { "|effect2:event3" } else { "|effect1:event3" }) { return 29 }
+        if op == "old-lost" || op == "new-lost" { return stop(87) }
+        return 16
+    }
+    // Approval bytes are disposable test data staged by the controller.
+    // No request can supply its own transfer identifiers or repair a record.
+    if !matches(root,"approval",frozen) { return 31 }
+    let step = if op == "freeze" || op == "freeze-lost" { 1u8 }
+        else if op == "reconcile" || op == "reconcile-lost" { 2u8 }
+        else if op == "exclude" || op == "exclude-lost" { 3u8 }
+        else if op == "activate" || op == "activate-lost" { 4u8 }
+        else { return 2 }
+    if step > stage+1 { return 37 }
+    if step > 1 && (!matches("$root\\successor","snapshot",frozen) ||
+        prior_result("$root\\successor") != base) { return 44 }
+    if step <= stage { return 50u8+stage }
+    let suffix = if step == 1 { "|freeze|$tx" } else if step == 2 { "|checked" }
+        else if step == 3 { "|excluded" } else { "|active" }
+    if !save(h,suffix) { return 29 }
+    if op.ends_with("-lost") { return stop(90u32+step.to_u32()) }
+    50u8+step
+}
+
+fn ordered_transfer(root: str,op: str) -> u8 needs { Lab,Receipt,std.sys.Host } {
+    let h = acquire("$root\\continuing","head",false,op != "read" && op != "old-check")
+    if h == 0 {
+        if Lab.error() == 32 { return 36 }
+        return 42
+    }
+    let rc = examine(root,h,op)
+    if Lab.close(h) == 0 { return 28 }
+    rc
+}
+
+pub fn main() -> u8 {
+    provide { Lab,Receipt,std.sys.Host } {
+        std.sys.Stdio.eprintln("Recovery HELD. Local transfer fixture only.")
+        let args = std.os.args()
+        let root = root_dir()
+        if args.len() != 1 || root.len == 0 { return 2 }
+        let op = args[0]
+        if op == "go" {
+            if !matches(root,"ready","READY") || !put(root,"go","GO") { return 39 }
+            return 11
+        }
+        if op == "delayed" {
+            let rc = ordered_transfer(root,"old-check")
+            if rc != 20 { return rc }
+            if !pause_at(root) { return 39 }
+            return ordered_transfer(root,"old")
+        }
+        ordered_transfer(root,op)
+    }
+}

@@ -1,0 +1,56 @@
+namespace physical_destination
+
+// Synthetic reference outside the client snapshot. The only allowed bytes
+// for each revision are the exact complete records recognized by revision().
+// Read and keep the reference locked until the local acceptance is durable.
+fn with_reference(keeper: str,dir: str,op: str) -> u8 needs { Lab,std.sys.Host } {
+    let update = op == "revoke" || op == "regrant"
+    let h = acquire(keeper,"policy",false,update)
+    if h == 0 {
+        if Lab.error() == 32 { return 36 }
+        return 42
+    }
+    let current = revision(read_all(h))
+    let rc = 43u8
+    if current != 0 {
+        if update {
+            rc = change(h,current,op)
+        } else if current == 2 || current == 4 {
+            rc = 33
+        } else {
+            // The shared local evaluator independently enforces this same
+            // exact revision for the requested action, approval and decision.
+            let required = if op == "send3" || op == "approve3" { 3u8 } else { 1u8 }
+            rc = if current == required { serialized(dir,op) } else { 34u8 }
+        }
+    }
+    if Lab.close(h) == 0 { return 28 }
+    rc
+}
+
+pub fn main() -> u8 {
+    provide { Lab,std.sys.Host } {
+        std.sys.Stdio.eprintln("Recovery HELD. Separate policy fixture only.")
+        let args = std.os.args()
+        let root = root_dir()
+        if root.len == 0 || args.len() != 1 { return 2 }
+        let dir = "$root\\state"
+        let keeper = "$root\\retained"
+        let op = args[0]
+        if op == "audit" { return serialized(dir,"audit") }
+        if op == "go" {
+            if !matches(dir,"ready","READY") || !put(dir,"go","GO") { return 35 }
+            return 17
+        }
+        if op == "checked" {
+            let rc = with_reference(keeper,dir,"precheck")
+            if rc != 50 { return rc }
+            if !pause_at(dir) { return 35 }
+            return with_reference(keeper,dir,"send1")
+        }
+        if op != "revoke" && op != "regrant" && op != "approve3" &&
+            op != "send1" && op != "send3" && op != "locked" &&
+            op != "stop-claim" && op != "stop-sink" { return 2 }
+        with_reference(keeper,dir,op)
+    }
+}

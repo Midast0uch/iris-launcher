@@ -1,0 +1,9 @@
+Package {
+    name: "physical_destination"
+    version: "0.1.0"
+    entry: "physical_destination.main"
+    ffi: Ffi {
+        symbols: ["open","openat","flock","fgetattrlist","geteuid","pread","close","_exit","write","fsync","fcntl"]
+        macos: Link { libs: ["System"] }
+    }
+}

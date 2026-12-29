@@ -1,0 +1,27 @@
+namespace physical_destination
+
+pub fn main() -> u8 {
+    provide { Lab,std.sys.Host } {
+        std.sys.Stdio.eprintln("Recovery HELD. Synthetic grant comparison only.")
+        let args = std.os.args()
+        let root = root_dir()
+        if root.len == 0 || args.len() != 1 { return 2 }
+        let dir = "$root\\state"
+        let op = args[0]
+        if op == "seed" { return seed(dir) }
+        if op == "go" {
+            if !matches(dir,"ready","READY") || !put(dir,"go","GO") { return 35 }
+            return 17
+        }
+        if op == "checked" {
+            let rc = serialized(dir,"precheck")
+            if rc != 50 { return rc }
+            if !pause_at(dir) { return 35 }
+            return serialized(dir,"send1")
+        }
+        if op != "audit" && op != "old" && op != "send1" && op != "send3" &&
+            op != "revoke" && op != "regrant" && op != "approve3" && op != "locked" &&
+            op != "stop-claim" && op != "stop-sink" { return 2 }
+        serialized(dir,op)
+    }
+}

@@ -1,0 +1,187 @@
+namespace physical_destination
+
+// One synthetic claim. No user content, real delivery or recovery route.
+// An offer is only a proposal. The live issuer is the sole writer of an
+// effect and its authenticated outcome. No issuer resumes after a restart.
+fn baseline() -> str {
+    let p = policy_base()
+    let d = decided()
+    "HKO1|$p|$d"
+}
+
+fn outcome(i: u64) -> str {
+    let g = baseline()
+    if i == 1 { return "$g|pending|offer-send|accepted" }
+    if i == 2 { return "$g|pending|offer-close|closed" }
+    "$g|pending"
+}
+
+fn frame_hash(sha: u64,i: u64,mut digest: [u8]) -> bool needs { RestartCng } {
+    if i > 2 { return false }
+    let state = outcome(i)
+    let frame = "HKT1|authority-incarnation1|destination-incarnation1|attempt1|$state"
+    RestartCng.hash(sha,0,0,frame,frame.len.to_u32(),mut digest,32) == 0
+}
+
+fn publish(sha: u64,key: u64,h: u64,i: u64) -> bool needs { Lab,RestartCng } {
+    let sig = [0u8;64]
+    let hash = [0u8;32]
+    let n = 0u32
+    if !frame_hash(sha,i,mut hash[0..32]) { return false }
+    if RestartCng.sign(key,0,hash[0..32],32,mut sig[0..64],64,mut n,0) != 0 || n != 64 { return false }
+    save(h,sig[0..64])
+}
+
+fn read_binary(root: str,name: str,mut data: [u8]) -> u64 needs { Lab,std.sys.Host } {
+    let h = acquire(root,name,false,false)
+    if h == 0 { return 0 }
+    let used = 0u64
+    let size = data.len
+    while used < size {
+        let n = 0u32
+        if Lab.read(h,mut data[used..size],(size-used).to_u32(),mut n,0) == 0 {
+            used = 0
+            break
+        }
+        if n == 0 { break }
+        used = used+n.to_u64()
+    }
+    if Lab.close(h) == 0 || used == data.len { return 0 }
+    used
+}
+
+fn valid_entry(sha: u64,key: u64,i: u64,sig: [u8]) -> bool needs { RestartCng } {
+    let hash = [0u8;32]
+    frame_hash(sha,i,mut hash[0..32]) && RestartCng.verify(key,0,hash[0..32],32,sig,64,0) == 0
+}
+
+
+// Only the running issuer creates this temporary slot. Windows removes
+// the name on close. Offers never go into a restored pending order.
+// Holding the exclusive order handle serializes cooperating submitters.
+fn slot(root: str,create: bool) -> u64 needs { Lab,std.sys.Host } {
+    let path = std.sys.utf8_to_utf16_nul("$root\\offer.hk-lab")
+    // Share read/write/delete. CREATE_NEW uses DELETE_ON_CLOSE and
+    // TEMPORARY. Submitters use OPEN_EXISTING without creation rights.
+    let flags = if create { 69206272u32 } else { 2097280u32 }
+    let h = Lab.file(path.view_of(),3221225472,7,0,if create { 1 } else { 3 },flags,0)
+    if h == 18446744073709551615 { return 0 }
+    h
+}
+
+fn finish_order(sha: u64,key: u64,root: str,h: u64,box: u64,op: str) -> u8 needs { Lab,RestartCng,std.sys.Host } {
+    if read_all(h) != outcome(0) { return 41 }
+    let request = read_all(box)
+    let accept = request == "send"
+    if !accept && request != "close" { return 41 }
+    let journal = acquire(root,"proof",false,true)
+    if journal == 0 { return 42 }
+    defer { let _ = Lab.close(journal) }
+    let b = [0u8;65]
+    let used = 0u32
+    if Lab.read(journal,mut b[0..65],65,mut used,0) == 0 || used != 64 { return 43 }
+    if !valid_entry(sha,key,0,b[0..64]) { return 43 }
+    if !save(h,if accept { "|offer-send|accepted" } else { "|offer-close|closed" }) { return 29 }
+    if op == "stop-accept" { return stop(87) }
+    if !publish(sha,key,journal,if accept { 1u64 } else { 2u64 }) { return 29 }
+    if op == "stop-receipt" { return stop(88) }
+    if accept { 16u8 } else { 17u8 }
+}
+
+fn issue(sha: u64,key: u64,root: str,op: str) -> u8 needs { Lab,RestartCng,std.sys.Host } {
+    let dir = "$root\\owner-order"
+    let client = "$root\\state"
+    if !matches(client,"candidate",target()) || !matches(client,"decision",decided()) ||
+        !matches(client,"approval",approved()) || !matches(client,"policy",policy_base()) ||
+        !matches(client,"access","unlocked") || !matches(client,"clock","100") { return 33 }
+    let order = acquire(dir,"order",false,true)
+    if order == 0 { return 42 }
+    if read_all(order) != baseline() { let _ = Lab.close(order); return 26 }
+    let proof = acquire(root,"proof",true,true)
+    if proof == 0 { let _ = Lab.close(order); return 19 }
+    let ok = publish(sha,key,proof,0) && save(order,"|pending")
+    let closed = Lab.close(proof)
+    if Lab.close(order) == 0 || closed == 0 || !ok { return 29 }
+    if op == "stop-pending" { return stop(85) }
+    let box = slot(root,true)
+    if box == 0 { return 42 }
+    defer { let _ = Lab.close(box) }
+    if !save(box,"open|") { return 29 }
+    if !pause_at(dir) { return 35 }
+    let h = acquire(dir,"order",false,true)
+    if h == 0 { return 36 }
+    let rc = finish_order(sha,key,root,h,box,op)
+    if Lab.close(h) == 0 { return 28 }
+    rc
+}
+
+fn reconcile(sha: u64,key: u64,root: str,h: u64,op: str) -> u8 needs { Lab,RestartCng,std.sys.Host } {
+    let order = read_all(h)
+    let b = [0u8;129]
+    let n = read_binary(root,"proof",mut b[0..129])
+    if n == 0 { return 42 }
+    if n != 64 && n != 128 { return 43 }
+    if !valid_entry(sha,key,0,b[0..64]) { return 43 }
+    if n == 128 {
+        if valid_entry(sha,key,1,b[64..128]) {
+            if order != outcome(1) { return 44 }
+            return 46
+        }
+        if valid_entry(sha,key,2,b[64..128]) {
+            if order != outcome(2) { return 44 }
+            return 47
+        }
+        return 43
+    }
+    if order != outcome(0) { return 41 }
+    if op != "caller-head" && op != "destination-head" { return 41 }
+    let send = op == "caller-head"
+    let box = slot(root,false)
+    if box == 0 { return 41 }
+    defer { let _ = Lab.close(box) }
+    if read_all(box) != "open|" { return 41 }
+    if !save(box,if send { "send" } else { "close" }) { return 29 }
+    if send { 12u8 } else { 13u8 }
+}
+
+// The two read roles never create a missing order or submit a proposal.
+fn inspect_restart(sha: u64,key: u64,root: str,op: str) -> u8 needs { Lab,RestartCng,std.sys.Host } {
+    let send = op == "caller-head"
+    let write = send || op == "destination-head"
+    let role = if send || op == "caller" { "caller" } else { "destination" }
+    if !matches(root,role,baseline()) { return 26 }
+    let h = acquire("$root\\owner-order","order",false,write)
+    if h == 0 {
+        if Lab.error() == 32 { return 36 }
+        return 42
+    }
+    let rc = reconcile(sha,key,root,h,op)
+    if Lab.close(h) == 0 { return 28 }
+    rc
+}
+
+pub fn main() -> u8 {
+    provide { Lab,RestartCng,std.sys.Host } {
+        std.sys.Stdio.eprintln("Recovery HELD. Synthetic outcome only.")
+        let root = root_dir()
+        let args = std.os.args()
+        if root.len == 0 || args.len() != 1 { return 2 }
+        let op = args[0]
+        let dir = "$root\\owner-order"
+        if op == "release" || op == "resume" {
+            let barrier = if op == "release" { dir } else { "$root\\state" }
+            if !matches(barrier,"ready","READY") || !put(barrier,"go","GO") { return 35 }
+            return 11
+        }
+        if op == "delayed-send" || op == "delayed-close" {
+            let who = if op == "delayed-send" { "caller" } else { "destination" }
+            let status = run_restart(root,who)
+            if status != 41 { return status }
+            if !pause_at("$root\\state") { return 35 }
+        }
+        if op == "send" || op == "delayed-send" { return run_restart(root,"caller-head") }
+        if op == "close" || op == "delayed-close" { return run_restart(root,"destination-head") }
+        if op == "caller-head" || op == "destination-head" { return 2 }
+        run_restart(root,op)
+    }
+}

@@ -1,0 +1,141 @@
+namespace physical_destination
+
+// Finite, synthetic destination. The order itself is the only sink.
+// No key, network, host app or external effect. The client is immutable
+// for each run. Only the controller may provision a new empty directory.
+fn first_grant() -> str {
+    let p = policy_base()
+    let d = decided()
+    "HKO1|$p|$d"
+}
+
+fn new_order(keeper: str) -> u8 needs { Lab,std.sys.Host } {
+    let dir = std.sys.utf8_to_utf16_nul(keeper)
+    if Lab.create_dir(dir.view_of(),0) == 0 { return 19 }
+    if !put(keeper,"order",first_grant()) || !put(keeper,"visibility","history1") { return 29 }
+    10
+}
+
+// Each legal prefix has one precise interpretation. A claim is never
+// interpreted as an acceptance, even if a reply is missing.
+fn classify_order(s: str) -> u8 {
+    let g = first_grant()
+    if s == g { return 1 }
+    if s == "$g|claim1" { return 2 }
+    if s == "$g|claim1|accepted" { return 3 }
+    if s == "$g|revoke2" { return 4 }
+    if s == "$g|claim1|accepted|revoke2" { return 5 }
+    if s == "$g|revoke2|allow3" { return 6 }
+    if s == "$g|claim1|accepted|revoke2|allow3" { return 7 }
+    if s == "$g|revoke2|allow3|claim3" { return 8 }
+    if s == "$g|revoke2|allow3|claim3|accepted" { return 9 }
+    if s == "$g|revoke2|allow3|claim3|accepted|revoke4" { return 10 }
+    if s == "$g|claim1|accepted|revoke2|allow3|revoke4" { return 10 }
+    if s == "$g|revoke2|allow3|revoke4" { return 11 }
+    0
+}
+
+fn recorded(k: u8) -> bool { k == 3 || k == 5 || k == 7 || k == 9 || k == 10 }
+
+fn hide(keeper: str) -> u8 needs { Lab,std.sys.Host } {
+    let h = acquire(keeper,"visibility",false,true)
+    if h == 0 { return 42 }
+    let ok = read_all(h) == "history1" && save(h,"|hidden2")
+    if Lab.close(h) == 0 || !ok { return 29 }
+    18
+}
+
+fn act(h: u64,k: u8,keeper: str,client: str,op: str) -> u8 needs { Lab,std.sys.Host } {
+    if op == "hide" { return hide(keeper) }
+    if k == 0 || k == 2 || k == 8 { return 27 }
+    if op == "revoke" {
+        if k == 1 || k == 3 {
+            if !save(h,"|revoke2") { return 29 }
+        } else if k == 6 || k == 7 || k == 9 {
+            if !save(h,"|revoke4") { return 29 }
+        } else { return 37 }
+        return 12
+    }
+    if op == "regrant" {
+        if k != 4 && k != 5 { return 37 }
+        if !save(h,"|allow3") { return 29 }
+        return 13
+    }
+    if k == 4 || k == 5 || k == 10 || k == 11 { return 33 }
+    let late = k == 6 || k == 7 || k == 9
+    let p = policy_base()
+    let a = approved()
+    let d = decided()
+    if !matches(client,"access","unlocked") || !matches(client,"clock","100") ||
+        !matches(client,"candidate",target()) { return 33 }
+    if !matches(client,"policy",if late { "$p|revoke2|allow3" } else { p }) ||
+        !matches(client,"approval",if late { "$a|revision3" } else { a }) ||
+        !matches(client,"decision",if late { "$d|revision3" } else { d }) { return 34 }
+    if recorded(k) {
+        if !matches(keeper,"visibility","history1") { return 33 }
+        return 15
+    }
+    if op == "locked" && !pause_at(client) { return 35 }
+    if !save(h,if late { "|claim3" } else { "|claim1" }) { return 29 }
+    if op == "stop-claim" { return stop(86) }
+    if !save(h,"|accepted") { return 29 }
+    if op == "stop-accept" { return stop(87) }
+    16
+}
+
+// Block all cooperating policy changes until the response is emitted.
+// The paused preliminary lookup has no authority to release a result.
+fn ordered(keeper: str,client: str,op: str) -> u8 needs { Lab,std.sys.Host } {
+    let viewing = op == "lookup" || op == "read"
+    let h = acquire(keeper,"order",false,!viewing)
+    if h == 0 {
+        if viewing { return 33 }
+        if Lab.error() == 32 { return 36 }
+        return 42
+    }
+    let k = classify_order(read_all(h))
+    let rc = 33u8
+    if viewing {
+        let found = recorded(k)
+        if k != 0 && k != 2 && k != 8 && matches(client,"access","unlocked") &&
+            matches(keeper,"visibility","history1") {
+            if op == "lookup" {
+                rc = if found { 41u8 } else { 40u8 }
+            } else {
+                let reply = if found { "recorded" } else { "absent" }
+                let ok = try { std.sys.Stdio.write_out(reply)?; true }
+                    catch { std.sys.IoError { .. } => false }
+                rc = if ok { 0u8 } else { 29u8 }
+            }
+        }
+    } else { rc = act(h,k,keeper,client,op) }
+    if Lab.close(h) == 0 { return 28 }
+    rc
+}
+
+pub fn main() -> u8 {
+    provide { Lab,std.sys.Host } {
+        std.sys.Stdio.eprintln("Recovery HELD. Synthetic order only.")
+        let root = root_dir()
+        let args = std.os.args()
+        if root.len == 0 || args.len() != 1 { return 2 }
+        let op = args[0]
+        let keeper = "$root\\owner-order"
+        let client = "$root\\state"
+        if op == "seed" { return new_order(keeper) }
+        if op == "go" {
+            if !matches(client,"ready","READY") || !put(client,"go","GO") { return 35 }
+            return 17
+        }
+        if op == "paused" {
+            let prior = ordered(keeper,client,"lookup")
+            if prior != 40 && prior != 41 { return 33 }
+            if !pause_at(client) { return 33 }
+            return ordered(keeper,client,"read")
+        }
+        if op != "read" && op != "hide" && op != "send" && op != "locked" &&
+            op != "revoke" && op != "regrant" && op != "stop-claim" &&
+            op != "stop-accept" { return 2 }
+        ordered(keeper,client,op)
+    }
+}

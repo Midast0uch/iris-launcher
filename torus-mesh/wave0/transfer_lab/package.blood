@@ -1,0 +1,10 @@
+Package {
+    name: "physical_destination"
+    version: "0.6.0"
+    entry: "physical_destination.main"
+    ffi: Ffi {
+        symbols: ["GetModuleFileNameW","CreateDirectoryW","CreateFileW","ReadFile","WriteFile","FlushFileBuffers","CloseHandle","GetTickCount64","Sleep","GetLastError","GetCurrentProcess","TerminateProcess",
+                  "BCryptOpenAlgorithmProvider","BCryptCloseAlgorithmProvider","BCryptHash","BCryptImportKeyPair","BCryptDestroyKey","BCryptVerifySignature"]
+        windows: Link { libs: ["kernel32","bcrypt"] }
+    }
+}

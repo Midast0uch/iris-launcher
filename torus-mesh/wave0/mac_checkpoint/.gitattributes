@@ -1,0 +1,2 @@
+fixtures/*/application.record -text
+*.blood text eol=lf

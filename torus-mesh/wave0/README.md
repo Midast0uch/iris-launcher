@@ -1,4 +1,4 @@
-# Torus Wave 0 sources
+# HEKAU Wave 0 sources · v3.13
 
 These Blood packages are the canonical source for disposable proofs.
 Run only the case in the approved task. Some older cases invoke Windows
@@ -7,6 +7,19 @@ historical controls and never run as part of the Home application.
 
 | Folder | Role |
 | --- | --- |
+| [mac_checkpoint](mac_checkpoint/) | Separate disposable Keychain comparison. No joint restore credit |
+| [owner_checkpoint](owner_checkpoint/) and [Mac evidence](evidence/owner-checkpoint-v3.12/) | Historical receipt reconstruction |
+| [owner_commit_lab](owner_commit_lab/) | Cross-platform receipt comparison and prospective Windows control |
+| [acceptance_lab](acceptance_lab/) | Delayed decisions and ordering under a local lock |
+| [destination_lab](destination_lab/) and [physical_destination](physical_destination/) | Lost replies, duplicate suppression and stale observations |
+| [authorization_lab](authorization_lab/) | Historical acceptance, current grants and the restored-policy failure |
+| [policy_lab](policy_lab/) | CT-54 separate revocation comparison, joint rollback and repeated effect controls |
+| [acceptance_order](acceptance_order/) | CT-54 local acceptance order, lost replies, mixed approvals and disclosure after revocation |
+| [restart_lab](restart_lab/) | CT-54 Windows cold readers, signed pending record, historical receipt and earlier matching histories |
+| [terminal_lab](terminal_lab/) | CT-54 acceptance and refusal in both orders, interrupted replies and delayed submissions |
+| [mac_terminal](mac_terminal/) | [Nine Windows and Apple Silicon outcomes agree](evidence/mac-terminal-v3.13.md). Historical interoperability only |
+| [transfer_lab](transfer_lab/) | CT-51 and CT-55 local transfer. Restoring the earlier record let the former writer act again |
+| [coverage_lab](coverage_lab/) | CT-51 and CT-55 Windows comparison. Both writers check the coordinator and both destinations. Joint restore remains unresolved |
 | [freshness](freshness/) | Historical file comparison and writer race |
 | [witness](witness/) | [v3.12 Windows control](evidence/recovery-v3.12.md), [separate stores](evidence/ct50-windows-repeat.md), [signed checkpoint comparison](evidence/ct50-windows-continuity.md) and [replayed replies](evidence/ct50-windows-replay.md) |
 | [continuity](continuity/) | [v3.11 signed recovery trial](evidence/recovery-v3.11.md) with fresh reader processes |
@@ -25,6 +38,8 @@ historical controls and never run as part of the Home application.
 The [Windows recovery review](evidence/windows-boundaries.md) describes the
 earlier evidence. Follow the individual build records for later trials.
 
+- [Stage E on Windows and Mac](evidence/ct47-stage-e.md) compares five
+  signed replies and explains why recovery stays held when both records are old.
 - [Writer contention](evidence/ct47-windows-contention.md) and
   [interrupted storage](evidence/ct46-windows-storage.md) cover unavailable
   files, incomplete records and competing processes.

@@ -1,0 +1,131 @@
+namespace physical_destination
+
+// Disposable CT-51/55 control. No caller-selected paths, enrollment or keys.
+// The revision and both synthetic destination incarnations are fixed here.
+fn inventory(base: str) -> str {
+    "$base|freeze|T1|scopeX|writer1-to-writer2|generation2|inventory1:east1,west1"
+}
+
+fn unavailable() -> u8 needs { Lab } {
+    if Lab.error() == 32 { return 36 }
+    42
+}
+
+// A destination may suspend itself alone. It cannot commit an effect alone.
+fn install_cut(h: u64,identity: str,op: str) -> u8 needs { Lab,std.sys.Host } {
+    let s = read_all(h)
+    let used = "$identity|effect1:event3"
+    if s == "$identity|excluded" || s == "$used|excluded" ||
+        s == "$identity|excluded|reserved2:event3" { return 33 }
+    if s != identity && s != used { return 43 }
+    if !save(h,"|excluded") { return 29 }
+    if op.ends_with("-lost") { return stop(93) }
+    53
+}
+
+fn decide(root: str,c: u64,e: u64,w: u64,tx: str,op: str) -> u8 needs { Lab,std.sys.Host } {
+    let head = read_all(c)
+    let east = read_all(e)
+    let west = read_all(w)
+    let initial = "$tx|coordinator"
+    let left = "$tx|east1"
+    let right = "$tx|west1"
+    let le = east == "$left|effect1:event3|excluded"
+    let re = west == "$right|effect1:event3|excluded"
+    let empty_e = "$left|excluded"
+    let empty_w = "$right|excluded"
+    let active = "$initial|active"
+    let done = "$active|effect2:event3"
+    let first_e = "|reserved1:east1:event3"
+    let first_w = "|reserved1:west1:event3"
+    // Check both destinations under the same lock order as activation.
+    // An old image of just one path must never confer permission to write.
+    if op.starts_with("east-") || op.starts_with("west-") {
+        if head == "$initial$first_e" || head == "$initial$first_w" { return 27 }
+        if head != initial || east != left || west != right { return 33 }
+        if op.ends_with("-locked") && !pause_at(root) { return 39 }
+        let use_east = op.starts_with("east-")
+        if !save(c,if use_east { first_e } else { first_w }) { return 29 }
+        if op.ends_with("-stop") { return stop(86) }
+        if !save(if use_east { e } else { w },"|effect1:event3") { return 29 }
+        return 16
+    }
+    // A partial reservation must not authorize a retry on a restored head.
+    if east == "$empty_e|reserved2:event3" || west == "$empty_w|reserved2:event3" {
+        if east == "$empty_e|reserved2:event3" && west == "$empty_w|reserved2:event3" && head == done { return 15 }
+        return 27
+    }
+    if (!le && east != empty_e) || (!re && west != empty_w) { return 44 }
+    if le && re { return 45 }
+    let prior = if le { "$initial$first_e" } else if re { "$initial$first_w" } else { initial }
+    let expected = "$prior|active"
+    if head == prior {
+        if op != "activate" && op != "activate-lost" { return 35 }
+        if !save(c,"|active") { return 29 }
+        if op == "activate-lost" { return stop(94) }
+        return 54
+    }
+    if head != expected { return 43 }
+    if op == "activate" || op == "activate-lost" { return 54 }
+    if le || re { return 15 }
+    if op == "new-locked" && !pause_at(root) { return 39 }
+    if !save(e,"|reserved2:event3") { return 29 }
+    if op == "stop-east" { return stop(91) }
+    if !save(w,"|reserved2:event3") { return 29 }
+    if op == "stop-west" { return stop(92) }
+    if !save(c,"|effect2:event3") { return 29 }
+    if op == "new-lost" { return stop(87) }
+    16
+}
+
+fn check_pair(root: str,c: u64,tx: str,op: str) -> u8 needs { Lab,std.sys.Host } {
+    let e = acquire(root,"east",false,true)
+    if e == 0 { return unavailable() }
+    let w = acquire(root,"west",false,true)
+    if w == 0 {
+        let rc = unavailable()
+        if Lab.close(e) == 0 { return 28 }
+        return rc
+    }
+    let rc = decide(root,c,e,w,tx,op)
+    let ok = Lab.close(w) != 0
+    if Lab.close(e) == 0 || !ok { return 28 }
+    rc
+}
+
+pub fn main() -> u8 {
+    provide { Lab,Receipt,std.sys.Host } {
+        std.sys.Stdio.eprintln("Recovery HELD. Local coverage fixture only.")
+        let args = std.os.args()
+        let root = root_dir()
+        if args.len() != 1 || root.len == 0 { return 2 }
+        let op = args[0]
+        if op == "go" {
+            if !matches(root,"ready","READY") || !put(root,"go","GO") { return 39 }
+            return 11
+        }
+        let base = prior_result("$root\\prior")
+        if base.len == 0 { return 41 }
+        let tx = inventory(base)
+        if op == "east-cut" || op == "west-cut" || op == "east-lost" || op == "west-lost" {
+            let slot = if op.starts_with("east-") { "east" } else { "west" }
+            let h = acquire(root,slot,false,true)
+            if h == 0 { return unavailable() }
+            let identity = if slot == "east" { "$tx|east1" } else { "$tx|west1" }
+            let result = install_cut(h,identity,op)
+            if Lab.close(h) == 0 { return 28 }
+            return result
+        }
+        if op != "east-old" && op != "west-old" && op != "east-locked" && op != "west-locked" &&
+            op != "east-stop" && op != "west-stop" &&
+            op != "activate" && op != "activate-lost" && op != "new" && op != "new-locked" &&
+            op != "stop-east" && op != "stop-west" && op != "new-lost" { return 2 }
+        if !matches(root,"approval",tx) { return 31 }
+        if prior_result("$root\\successor") != base { return 44 }
+        let c = acquire("$root\\continuing","head",false,true)
+        if c == 0 { return unavailable() }
+        let result = check_pair(root,c,tx,op)
+        if Lab.close(c) == 0 { return 28 }
+        result
+    }
+}

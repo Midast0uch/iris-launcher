@@ -1,0 +1,25 @@
+namespace dest_lab
+
+// No destination mutation entry point. A nonce associates a public reply
+// with a request. It authenticates neither the caller nor the destination.
+fn query(args: Vec<str>) -> u8 needs { Files,std.sys.Host } fails { std.sys.IoError } {
+    if args.len() != 2 || args[0] != request() { return 2 }
+    let nonce = args[1]
+    let bytes: [u8] = nonce
+    if bytes.len != 32 { return 3 }
+    for i in 0..32 {
+        let b = bytes[i]
+        if !(b >= 48 && b <= 57) && !(b >= 97 && b <= 102) { return 3 }
+    }
+    let state = inspect(existing(fixed_path("query")))
+    if state == 2 { return 24 }
+    std.sys.Stdio.write_out(outcome(nonce,state == 1))?
+    0
+}
+
+pub fn main() -> u8 {
+    provide { Files,std.sys.Host } {
+        std.sys.Stdio.eprintln("Recovery HELD. Read-only destination query.")
+        query(std.os.args()) catch { std.sys.IoError { .. } => 39 }
+    }
+}

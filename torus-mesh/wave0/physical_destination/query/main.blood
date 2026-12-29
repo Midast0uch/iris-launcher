@@ -1,0 +1,23 @@
+namespace physical_destination
+
+fn query(args: Vec<str>) -> u8 needs { Store,std.sys.Host } fails { std.sys.IoError } {
+    if args.len() != 2 || args[0] != lookup() || !nonce_valid(args[1]) { return 2 }
+    let dir = directory()
+    if dir < 0 { return 20 }
+    // O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK. No write mode.
+    let fd = Store.child(dir,c"destination.hk2",16777476,0)
+    let closed = Store.close(dir)
+    if fd < 0 { return 21 }
+    let state = 2u8
+    if closed == 0 && Store.lock(fd,5) == 0 { state = read_state(fd) }
+    if Store.close(fd) != 0 || state == 2 { return 24 }
+    std.sys.Stdio.write_out(observation(args[1],state == 1))?
+    0
+}
+
+pub fn main() -> u8 {
+    provide { Store,std.sys.Host } {
+        std.sys.Stdio.eprintln("Recovery HELD. Read-only synthetic observation.")
+        query(std.os.args()) catch { std.sys.IoError { .. } => 39 }
+    }
+}

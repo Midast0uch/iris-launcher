@@ -1,0 +1,46 @@
+namespace dest_lab
+
+extern service Destination {
+    fn write(file: u64,@ptr data: [u8],len: u32,mut n: u32,ov: u64) -> i32 = "WriteFile"
+    fn flush(file: u64) -> i32 = "FlushFileBuffers"
+    fn process() -> u64 = "GetCurrentProcess"
+    fn terminate(process: u64,status: u32) -> i32 = "TerminateProcess"
+}
+
+fn append(h: u64,data: [u8]) -> bool needs { Destination } {
+    let n = 0u32
+    Destination.write(h,data,data.len.to_u32(),mut n,0) != 0 && n.to_u64() == data.len && Destination.flush(h) != 0
+}
+
+fn write_event(h: u64,op: str) -> u8 needs { Files,Destination } {
+    if op == "seed" {
+        if !append(h,header()) { return 29 }
+        return 10
+    }
+    let prior = inspect(read_record(h))
+    if prior == 2 { return 24 }
+    if prior == 1 { return 15 }
+    if !append(h,entry()) { return 29 }
+    if op == "lost-reply" {
+        let _ = Destination.terminate(Destination.process(),87)
+        return 65
+    }
+    16
+}
+
+pub fn main() -> u8 {
+    provide { Files,Destination,std.sys.Host } {
+        std.sys.Stdio.eprintln("Recovery HELD. Disposable destination writer.")
+        let args = std.os.args()
+        let path = fixed_path("writer")
+        if args.len() != 1 || path.len == 0 { return 2 }
+        let op = args[0]
+        if op != "seed" && op != "accept" && op != "lost-reply" { return 2 }
+        let name = std.sys.utf8_to_utf16_nul(path)
+        let h = Files.file(name.view_of(),3221225472,0,0,if op == "seed" { 1 } else { 3 },2097280,0)
+        if h == 18446744073709551615 { return 20 }
+        let rc = write_event(h,op)
+        if Files.close(h) == 0 { return 28 }
+        rc
+    }
+}

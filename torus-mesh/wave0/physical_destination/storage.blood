@@ -1,0 +1,54 @@
+namespace physical_destination
+
+// Only the dedicated working directory is opened. No enrollment or key APIs.
+// Retain Darwin variadic ABI and metadata checks from the earlier Mac trial.
+extern service Store {
+    fn directory(path: std.ffi.CStr,flags: i32,...mode: u32) -> i32 = "open"
+    fn child(dir: i32,path: std.ffi.CStr,flags: i32,...mode: u32) -> i32 = "openat"
+    fn lock(fd: i32,operation: i32) -> i32 = "flock"
+    fn attrs(fd: i32,@ptr request: [u32],@ptr mut result: [u32],bytes: u64,options: u64) -> i32 = "fgetattrlist"
+    fn uid() -> u32 = "geteuid"
+    fn read_at(fd: i32,@ptr mut buf: [u8],n: u64,offset: i64) -> i64 = "pread"
+    fn close(fd: i32) -> i32 = "close"
+}
+
+// Darwin sys/attr.h. Request returned attributes, object type, owner, mode
+// and extended security. Refuse any returned ACL. Files must have one link.
+// Packed words start with length and five returned masks. Both target ABIs
+// are little-endian. Never accept a missing field as a zero-valued result.
+fn checked_size(fd: i32,dir: bool) -> i32 needs { Store } {
+    let file_mask = if dir { 0u32 } else { 513u32 }
+    let request = [5u32,2151841800u32,0u32,0u32,file_mask,0u32]
+    let result = [0u32;16]
+    if Store.attrs(fd,request[0..6],mut result[0..16],64,0) != 0 { return -1 }
+    if result[0] < 36 || result[0] > 64 || result[1] != 2147647496 || result[4] != file_mask { return -1 }
+    if result[7] != Store.uid() { return -1 }
+    let mode = result[8] & 4095
+    if dir {
+        if result[6] != 2 || mode != 448 { return -1 }
+        return 0
+    }
+    if result[0] < 48 || result[6] != 1 || mode != 384 || result[9] != 1 { return -1 }
+    if result[11] != 0 || result[10] > 1024 { return -1 }
+    result[10].to_i32()
+}
+
+fn directory() -> i32 needs { Store } {
+    let dir = Store.directory(c".",17826048,0)
+    if dir < 0 { return -1 }
+    if checked_size(dir,true) != 0 {
+        let _ = Store.close(dir)
+        return -1
+    }
+    dir
+}
+
+fn read_state(fd: i32) -> u8 needs { Store } {
+    let n = checked_size(fd,false)
+    if n <= 0 || n >= 256 { return 2 }
+    let data = [0u8;256]
+    let size = n.to_u64()
+    if Store.read_at(fd,mut data[0..size+1],size+1,0) != n.to_i64() ||
+        checked_size(fd,false) != n { return 2 }
+    inspect(std.bytes.to_str(data[0..size]) ?? "")
+}

@@ -1,0 +1,51 @@
+namespace physical_destination
+
+extern service Mutation {
+    fn append(fd: i32,@ptr bytes: [u8],size: u64) -> i64 = "write"
+    fn sync(fd: i32) -> i32 = "fsync"
+    fn control(fd: i32,cmd: i32,...arg: i32) -> i32 = "fcntl"
+    fn stop(code: i32) = "_exit"
+}
+
+fn act(dir: i32,fd: i32,seed: bool,lost: bool) -> u8 needs { Store,Mutation } {
+    if Store.lock(fd,6) != 0 { return 22 }
+    let before = checked_size(fd,false)
+    if before < 0 || (seed && before != 0) { return 24 }
+    if !seed {
+        let state = read_state(fd)
+        if state == 2 { return 24 }
+        if state == 1 { return 15 }
+    }
+    let bytes: [u8] = if seed { header() } else { entry() }
+    if Mutation.append(fd,bytes,bytes.len) != bytes.len.to_i64() ||
+        (seed && Mutation.sync(dir) != 0) || Mutation.control(fd,51,0) != 0 ||
+        checked_size(fd,false) != before+bytes.len.to_i32() { return 29 }
+    if lost {
+        Mutation.stop(87)
+        return 65
+    }
+    if seed { 10 } else { 16 }
+}
+
+pub fn main() -> u8 {
+    provide { Store,Mutation,std.sys.Host } {
+        std.sys.Stdio.eprintln("Recovery HELD. Single-use synthetic destination.")
+        let args = std.os.args()
+        if args.len() != 2 || args[1] != pending() { return 2 }
+        let seed = args[0] == "seed"
+        let lost = args[0] == "lost-reply"
+        if !seed && !lost && args[0] != "accept" { return 2 }
+        let dir = directory()
+        if dir < 0 { return 20 }
+        // Exclusive creation only at seed. Otherwise append to the same file.
+        let flags = if seed { 16780046i32 } else { 16777486i32 }
+        let fd = Store.child(dir,c"destination.hk2",flags,384)
+        let result = 21u8
+        if fd >= 0 {
+            result = act(dir,fd,seed,lost)
+            if Store.close(fd) != 0 { result = 28 }
+        }
+        if Store.close(dir) != 0 { return 28 }
+        result
+    }
+}

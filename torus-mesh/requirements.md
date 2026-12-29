@@ -1,6 +1,6 @@
-# Requirements: Torus Core — people first
+# HEKAU requirements · Torus Core — people first
 
-Status: Spec v3.12. Private chat comes first. Blood controls which group changes
+Status: Spec v3.13. Private chat comes first. Blood controls which group changes
 Torus Core accepts, when it releases them and how it recovers interrupted work.
 Wire Core Crypto and Bouncy Castle remain controls. No MLS provider has qualified.
 Wave 0 remains stopped at T0.2.7b after the CT-46 rollback failure.
@@ -28,6 +28,11 @@ approved D85–D91 for recovery across restores of an entire device.
 Following the [v3.11 continuity control](wave0/evidence/recovery-v3.11.md),
 the owner approved D92–D99. Neither a device nor a hardware interface has
 qualified as an independent witness.
+The v3.13 revision extends the proof after the [joint rollback](wave0/evidence/ct47-stage-e.md)
+and [policy restoration](wave0/authorization_lab/README.md) controls.
+D100–D106 govern independent owner checkpoints. The owner authorized
+specification work and disposable tests. Live activation requires separate
+approval and qualification. HEKAU preserves the existing Torus identifiers.
 The dated brief is historical. See design.md for current provider choices.
 
 ## Vision
@@ -50,7 +55,7 @@ conversation, including a message sent while the other PC was off.
 
 **Desktop scope.** Windows remains the first proof target. Design for Linux
 and macOS from the start. Qualify each OS and architecture independently
-under CT-35 and CT-37–52 before claiming support. No Linux or macOS release date is set.
+under CT-35 and CT-37–55 before claiming support. No Linux or macOS release date is set.
 
 **NOT THIS =** a phone app; payments between users; compute sharing; our own encryption
 protocol; our own relay software; a plugin framework for the swap slots; any
@@ -366,6 +371,20 @@ Added 2026-12-23:
 - **D99 Ongoing qualification.** CT-52 covers witness upgrades, loss,
   replacement and maintenance. Keep the original failures and rerun
   affected controls before resuming support.
+- **D100 Historical evidence.** Preserve an authenticated past observation
+  independently of permission to disclose history or perform a new action.
+- **D101 Independent continuity.** Qualify one owner authority per scope
+  outside every restore set it claims to survive. Record any uncovered set.
+- **D102 Complete participation.** Include every covered decision, policy
+  change, revocation and effect claim in the ordered record before use.
+- **D103 Durable outcomes.** Reserve, finalize and reconcile exact operations
+  across interruption. A read cannot create or finish a decision.
+- **D104 Current permission at acceptance.** Order revocation and acceptance
+  at the destination. Require a fresh approval after permission is restored.
+- **D105 Loss and transfer.** Suspend only dependent work when evidence is
+  unavailable. Exclude the former writer before an authorized transfer.
+- **D106 Continuing qualification.** Repeat positive and negative cases on
+  every claimed platform. Keep failures visible across upgrades.
 
 ## Success criteria
 
@@ -518,6 +537,9 @@ independent trusted endpoints. CT-31 and CT-32 remain separate gates.
 - AC3: With the main PC off, read and send in existing chats while device
   authority and revocation evidence remain current. Queue new authority requests.
   Show when renewal, stale status or a new chat needs the main PC.
+  D102 covers changes and effects that depend on a protected decision.
+  A verified local read with current rights needs no new online decision.
+  This never waives D78 for recovery, promotion or protected release.
 - AC4: WHEN the user links a device THEN THE SYSTEM SHALL require a matching
   comparison on both trusted screens. Bind it to the same devices, keys, purpose,
   scope and fresh session. Never accept an identifier or a relay assertion alone.
@@ -822,7 +844,10 @@ found no Google OAuth or WebAuthn code for this recovery flow.
 **Edge Cases:** Google account lost (phrase or device still work); passkey
 deleted (password fallback only if set; else phrase); offline restore (phrase
 or device only); blob from an older version (versioned, migrate on restore);
-two blobs from two installs (newest `created_at` wins, both listed); contact
+two blobs from two installs (list both and use newest `created_at` only
+to select the identity backup). Neither a timestamp nor successful identity
+restore establishes current MLS state, policy or delivery under D100–D104.
+Other cases include a contact
 who holds a share is removed (re-split, AC9); brute force on the password blob
 (Argon2id cost; Drive access needed first).
 
@@ -979,7 +1004,7 @@ friends.
 - AC10: THE SYSTEM SHALL say, when the 12 words are created, that the words restore the
   person and the backup file restores contacts and history, and SHALL remind the
   user when the last backup is over 14 days old.
-- AC11: Apply D61–D65, D73–D75, D78–D83 and D85–D99 to joins and
+- AC11: Apply D61–D65, D73–D75, D78–D83 and D85–D106 to joins and
   group changes, including rotation, removal and
   transfer of administrator rights. Show when a chat needs reconciliation.
   Keep unaffected chats usable.
@@ -1133,7 +1158,7 @@ screens.
   restore of both the journal and witness. Distinguish a local simulation
   from a qualified independent witness. No new download, TPM change,
   real key use or device enrollment is authorized by this specification.
-- AC13: At 7b repeat the v3.11 joint rewind control under CT-50–52.
+- AC13: At 7b repeat the v3.11 joint rewind control under CT-50–55.
   Record same-PC process tests apart from independent owner-device and
   hardware evidence. Require a qualified path for each claimed recovery
   scope. Keep CT-46 open until the original case passes at the actual
@@ -1365,7 +1390,7 @@ warns about an unknown publisher until the installer has a code-signing certific
   during unresolved membership changes. Resume only against confirmed membership.
 - AC5: Keep the group operation journal distinct from chat delivery status.
   A transport callback, a local commit and a peer confirmation prove different
-  events. Use D62, D80–D83 and D85–D99 to recover an uncertain operation before
+  events. Use D62, D80–D83 and D85–D106 to recover an uncertain operation before
   dependent sends. Preserve per-recipient evidence. Never infer group
   confirmation or a read receipt from a single device response.
 - AC6: Track the recipient's confirmation, the local history insertion and
@@ -1520,7 +1545,7 @@ warns about an unknown publisher until the installer has a code-signing certific
 - AC14: For D60, keep provider handles and private database formats out of
   Torus contracts. Pin source, dependencies, ABI, build and loaded hashes.
   Compare refusal, timeout, cancellation, receive outcomes and callbacks
-  across revisions. Repeat CT-28 through CT-52 on affected paths. Treat
+  across revisions. Repeat CT-28 through CT-55 on affected paths. Treat
   unrecognized outcomes as failures without disclosure or delivery credit.
   A timeout can leave delivery uncertain. Reconcile the pending commit
   against authenticated peer state after restart before retrying.
@@ -1730,7 +1755,7 @@ warns about an unknown publisher until the installer has a code-signing certific
   Record the first missing operation and the revision that addresses it.
   Recheck authenticated inspection, control before promotion, pending
   inventory, uncertain handoff and durable reopen against retained failures.
-  Repeat affected CT-28–42, CT-44–52 and AC39 in isolated stores before selection.
+  Repeat affected CT-28–42, CT-44–55 and AC39 in isolated stores before selection.
   Shared implementation lineage earns no independent peer credit. Apply
   D71 before cutover and never switch providers to bypass an unresolved gate.
 - AC41: For CT-44, check fresh unlock, both required account approvals,
@@ -1856,10 +1881,55 @@ warns about an unknown publisher until the installer has a code-signing certific
   earlier work was unsent or an old decision was safe to repeat.
 - AC61: For CT-52, maintain a matrix of supported witness builds, platforms,
   interfaces, credentials, record formats and restore boundaries. Repeat
-  affected CT-46–52 at AC29 reviews and on relevant changes. Rehearse
+  affected CT-46–55 at AC29 reviews and on relevant changes. Rehearse
   upgrade interruption, incompatible versions and revoked support. Preserve
   evidence and suspend affected paths until they qualify again. No silent
   downgrade, re-enrollment or change of authority.
+
+- AC62: For CT-53, reproduce both historical receipt comparisons. Verify
+  exact binding and separate authentication from freshness and permission.
+  Preserve the internal result after revocation without granting visibility,
+  a new effect or a resend. A missing answer leaves the outcome unknown.
+  Never infer non-delivery or retry permission.
+- AC63: For CT-53, document custody and shared restore boundaries for
+  each scope. Advance through two complete generations with an enrolled
+  independent authority. Rewind each reader and both together. Require
+  a surviving exact record or hold. Include a restored reference and a
+  changed decision at equal sequence. No automatic trust on first use.
+- AC64: For CT-54, show that no protected change can take effect without
+  the current authority. Cover approval, grant, revocation, regrant, device
+  replacement, group transitions and effect claims. Refuse skipped updates,
+  wrong scope, stale policy, conflicts and missing authorization. A known
+  local revocation immediately blocks use even during disconnection.
+- AC65: For CT-54, interrupt reservation, finalization, claim, destination
+  acceptance and completion on both sides of persistence. Retry a read
+  after lost replies. Recover only the original decision. Record a single
+  acceptance or a visible hold. Never resolve an ambiguous claim by resend.
+  Link acceptance and revocation to authenticated positions in one continuing
+  order at the destination. An upstream request number cannot prove that order.
+  If cross-system ordering is uncertain, keep revocation pending and block use.
+  Prove separately that a particular acceptance occurred and that the latest
+  order survived. Interrupt after acceptance but before a separate receipt
+  can persist. Require atomic independent evidence or a surviving pending
+  record committed before the effect that blocks repetition until resolved.
+- AC66: For CT-54, compare identical restored inputs with current, revoked,
+  missing, substituted and equally permissive newer policies. Race revocation
+  with final acceptance in both orders. Preserve earlier acceptance. Require
+  zero new acceptances under revoked rights once revocation takes effect.
+  After regrant, reject both combinations of an old and a new
+  approval and decision. Accept one distinct eligible event exactly once
+  with both renewed. Preserve the all-old control and suppress duplicates.
+  Pause after internal recognition and revoke history access before reply.
+  The revoked caller must see identical denials for present and absent
+  events. Return no receipt, event detail, payload or notification.
+- AC67: For CT-55, partition, lose, replace and restore the old owner device
+  during each transfer phase. Require a single continuing writer or hold.
+  Preserve pending records, unsent drafts and independently authorized use.
+  Explain the hold and safe next action without exposing private data.
+- AC68: For CT-55, maintain evidence per target and restore set under AC29.
+  Repeat CT-46–55 on relevant changes and before release. Separate local
+  simulations, physical tests and actual restore evidence. Keep each
+  unqualified path disabled. No downgrade or implicit custody change.
 
 ## Non-Requirements (Out of Scope)
 
@@ -1880,7 +1950,7 @@ warns about an unknown publisher until the installer has a code-signing certific
 The v3.2 cases below remain historical evidence. T0.2.7a passed on the first
 PC for Wire 12.0.0. The v3.4 D57 failure remains a negative control.
 The v3.5 proof passed local key replacement and stopped at queued proposals.
-The v3.12 plan keeps 7b stopped. CT-33–52 require fresh evidence.
+The v3.13 plan keeps 7b stopped. CT-33–55 require fresh evidence.
 No earlier MDK result counts toward Core integration.
 The v3.2 external checkouts and caches were cleaned up before the Wire trial. Historical
 paths identify those runs only. Preserve the Blood proofs and pinned hashes.
@@ -1921,6 +1991,7 @@ overall time. Steps 1–3 used no user credentials, private data or live stores.
 | T0.2.7b v3.10 | CT-44 permissions and locked recovery, CT-45 journal and receipts, CT-46 duplicate effects and isolation | [Stopped at CT-46](wave0/evidence/recovery-v3.10.md). An older snapshot allowed a second local decision. Partial process recovery only. |
 | T0.2.7b v3.11 | CT-47 witness decisions and reconciliation, CT-48 hardware and owner devices, CT-49 offline recovery and maintenance | [Partial Windows control](wave0/evidence/recovery-v3.11.md). A fresh signature matched stale evidence under joint rewind. Independent freshness remains open. |
 | T0.2.7b v3.12 | CT-50 standalone witness, CT-51 hardware and transfer, CT-52 offline use and maintenance | [Windows subset](wave0/evidence/recovery-v3.12.md). Retry survived an interrupted reply. No owner-device or hardware qualification. CT-46 remains blocked. |
+| T0.2.7b v3.13 | CT-53 owner continuity, CT-54 current permission and acceptance, CT-55 replacement and upkeep | [Receipts](wave0/owner_commit_lab/README.md), [restored grant](wave0/authorization_lab/README.md), [retained revocation](wave0/policy_lab/README.md) and [local order](wave0/acceptance_order/README.md). Independent continuity remains open. |
 | T0.2.7b v3.5 | Local rotation, restart, exclusion and fresh pairing passed | Blocked on pending proposals. No adoption credit |
 | T0.2.7b v3.4 | Local pairing and one linked approval passed. Same-ID Basic rotation retained the old key. | Blocked at D57 |
 | T0.2.7b v3.3 | Synthetic recovery passed. Direct device proof unavailable. | Blocked, no enrollment or provider adoption |
@@ -2854,7 +2925,7 @@ download host address before network reruns.
 Questions for proof or measurement:
 - OQ-9: Which supported provider lets Blood inspect and finalize the same
   verified state, recover one-time package use and continue the same group
-  after shutdown under D65, D67–D83 and D85–D99? (T0.2.7b)
+  after shutdown under D65, D67–D83 and D85–D106? (T0.2.7b)
 - OQ-21: Can both approvals bind the real MLS key before any chat Welcome or
   membership side effect, including after a crash? (T0.2.7–9)
 - OQ-22: Which supported IRIS path can make scoped requests to the independent

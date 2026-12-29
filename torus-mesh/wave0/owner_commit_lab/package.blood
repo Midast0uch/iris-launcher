@@ -1,0 +1,9 @@
+Package {
+    name: "owner_commit_lab"
+    version: "0.1.0"
+    entry: "owner_commit_lab.main"
+    ffi: Ffi {
+        symbols: ["GetModuleFileNameW","CreateDirectoryW","CreateFileW","ReadFile","WriteFile","FlushFileBuffers","CloseHandle","GetCurrentProcess","TerminateProcess"]
+        windows: Link { libs: ["kernel32"] }
+    }
+}

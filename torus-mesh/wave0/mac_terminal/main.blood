@@ -1,0 +1,101 @@
+namespace physical_destination
+
+// Fixed public inputs of the Windows terminal comparison.
+fn target() -> str {
+    "device12|scopeX|actor1|epoch1|sink1|audience1|op2|event2|outputB"
+}
+
+fn policy_base() -> str {
+    "HKG1|device12|scopeX|actor1|sink1|audience1|member|send|expiry200|allow1"
+}
+
+fn decided() -> str {
+    let b = target()
+    "final|authority1|from1|to2|$b|revision1"
+}
+
+fn load_record(dir: i32,name: std.ffi.CStr,mut buf: [u8]) -> u64 needs { Store } {
+    let fd = Store.child(dir,name,16777476,0)
+    if fd < 0 { return 0 }
+    defer { let _ = Store.close(fd) }
+    if Store.lock(fd,5) != 0 { return 0 }
+    let n = checked_size(fd,false)
+    if n <= 0 || n.to_u64() >= buf.len { return 0 }
+    let limit = buf.len
+    if Store.read_at(fd,mut buf,limit,0) != n.to_i64() || checked_size(fd,false) != n { return 0 }
+    n.to_u64()
+}
+
+// Windows exports fixed-width r and s. Apple's X9.62 verifier takes a
+// sequence of two positive DER INTEGERs. Only translate the representation.
+fn der_integer(v: [u8],mut dst: [u8]) -> u64 {
+    if v.len != 32 || dst.len < 35 { return 0 }
+    let first = 0u64
+    while first < 31 && v[first] == 0 { first = first+1 }
+    let pad = if v[first] >= 128 { 1u64 } else { 0u64 }
+    dst[0] = 2
+    dst[1] = (32-first+pad).to_u8()
+    if pad == 1 { dst[2] = 0 }
+    for j in first..32 { dst[2+pad+j-first] = v[j] }
+    34-first+pad
+}
+
+fn confirm(point: [u8],body: str,raw: [u8]) -> bool needs { Apple,std.Unsafe } {
+    if raw.len != 64 { return false }
+    let frame = "HKT1|authority-incarnation1|destination-incarnation1|attempt1|$body"
+    let digest = [0u8;32]
+    if Apple.hash(frame,frame.len.to_u32(),mut digest[0..32]) == 0 { return false }
+    let der = [0u8;72]
+    let r = der_integer(raw[0..32],mut der[2..37])
+    let s = der_integer(raw[32..64],mut der[2+r..72])
+    if r == 0 || s == 0 { return false }
+    der[0] = 48
+    der[1] = (r+s).to_u8()
+    verify(point,digest[0..32],der[0..2+r+s])
+}
+
+fn observe(dir: i32) -> u8 needs { Store,Apple,std.Unsafe } {
+    let blob = [0u8;73]
+    if load_record(dir,c"pin.hk-lab",mut blob[0..73]) != 72 { return 25 }
+    let header = [69u8,67u8,83u8,49u8,32u8,0u8,0u8,0u8]
+    for i in 0..8 { if blob[i] != header[i] { return 25 } }
+    let point = [0u8;65]
+    point[0] = 4
+    for j in 0..64 { point[1+j] = blob[8+j] }
+    let proof = [0u8;129]
+    let n = load_record(dir,c"proof.hk-lab",mut proof[0..129])
+    if n == 0 { return 42 }
+    if n != 64 && n != 128 { return 43 }
+    let p = policy_base()
+    let d = decided()
+    let prior = "HKO1|$p|$d|pending"
+    if !confirm(point[0..65],prior,proof[0..64]) { return 43 }
+    if n == 64 { return 41 }
+    let bytes = [0u8;256]
+    let used = load_record(dir,c"order.hk-lab",mut bytes[0..256])
+    if used == 0 { return 42 }
+    let actual = std.bytes.to_str(bytes[0..used]) ?? ""
+    let yes = "$prior|offer-send|accepted"
+    let no = "$prior|offer-close|closed"
+    if confirm(point[0..65],yes,proof[64..128]) {
+        if actual == yes { return 46 }
+        return 44
+    }
+    if confirm(point[0..65],no,proof[64..128]) {
+        if actual == no { return 47 }
+        return 44
+    }
+    43
+}
+
+pub fn main() -> u8 {
+    provide { Store,Apple,std.Unsafe,std.sys.Host } {
+        std.sys.Stdio.eprintln("Recovery HELD. Synthetic terminal verification only.")
+        if std.os.args().len() != 0 { return 2 }
+        let dir = directory()
+        if dir < 0 { return 20 }
+        let rc = observe(dir)
+        if Store.close(dir) != 0 { return 28 }
+        rc
+    }
+}
