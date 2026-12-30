@@ -47,8 +47,10 @@ earlier evidence. Follow the individual build records for later trials.
   [receipt handling](evidence/ct45-windows-receipts.md) distinguish
   inspection, a peer's possession of a frame and permission to release it.
 - [Closed-process restart](evidence/ct38-windows-restart.md) checks two
-  synthetic participants across repeated launches on one PC. Keep the
-  OS reboot, fresh Vault authorization and independent device checks open.
+  synthetic participants across repeated launches on one PC. The
+  [Windows role and reboot comparison](evidence/ct38-role.md) verified
+  persistence after restart. Cold lock, fresh authorization, new traffic
+  and independent device checks remain open.
 
 ## Build inputs
 

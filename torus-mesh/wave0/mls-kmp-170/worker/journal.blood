@@ -13,7 +13,7 @@ fn journal_mode(s: str) -> bool {
 }
 
 fn journal_file(name: str,create: bool) -> u64 needs { Native,std.sys.Host } {
-    let path = std.sys.utf8_to_utf16_nul("D:/IRIS/Torus-W0/w312/ct38closed/state/$name")
+    let path = std.sys.utf8_to_utf16_nul("D:/IRIS/Torus-W0/w312/ct38role/state/$name")
     Native.file(path.view_of(),if create { 1073741824 } else { 2147483648 },0,0,if create { 1 } else { 3 },128,0)
 }
 

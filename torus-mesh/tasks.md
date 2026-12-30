@@ -210,12 +210,16 @@ their owning task. No unrun case counts as a pass.
          Verify prior membership, epoch, identities and operational continuity
          through fresh authenticated traffic in both directions after reopen.
          Distinguish storage feasibility from secure authorization to unlock.
+       - [x] [Windows journal role and post-reboot comparison](wave0/evidence/ct38-role.md).
+         The staged worker refused a different AppContainer role. Both
+         builds reopened the saved rounds after a verified Windows restart.
+         No fresh unlock, caller authentication or new traffic was tested.
        - [ ] Deny the wrong device, user, process, missing protection and
          stale unlock. Start locked. Close handles and clear accessible key
          material on lock. Qualify native protection separately for each target.
-       - [ ] [owner] Schedule an actual OS reboot when ready. Verify cold,
-         locked startup and authorized recovery. Never infer reboot success
-         from restarting workers or keeping a supervisor alive.
+       - [ ] [owner] Observe cold locked startup through an authorized
+         reboot, fresh unlock and continuing traffic. A post-login read
+         alone cannot demonstrate these requirements.
        - [ ] CT-39, D69. Interrupt around package use, transaction commit,
          dispatch and acknowledgement. Test disk full, competing writers,
          inconsistent checkpoints, a jointly rolled-back journal and store,

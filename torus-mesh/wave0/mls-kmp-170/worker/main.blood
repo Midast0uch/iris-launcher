@@ -17,7 +17,10 @@ extern service Native {
     fn close(h: u64) -> i32 = "CloseHandle"
     fn process() -> u64 = "GetCurrentProcess"
     fn token(p: u64, access: u32, mut h: u64) -> i32 = "OpenProcessToken"
-    fn info(h: u64, k: u32, mut v: u32, n: u32, mut used: u32) -> i32 = "GetTokenInformation"
+    fn info(h: u64, k: u32, v: u64, n: u32, mut used: u32) -> i32 = "GetTokenInformation"
+    fn derive_role(@ptr name: [u16],mut sid: u64) -> i32 = "DeriveAppContainerSidFromAppContainerName"
+    fn same_role(a: u64,b: u64) -> i32 = "EqualSid"
+    fn free_role(sid: u64) -> u64 = "FreeSid"
     fn directories(mask: u32) -> i32 = "SetDefaultDllDirectories"
     fn directory(@ptr name: [u16]) -> u64 = "AddDllDirectory"
     fn load(@ptr name: [u16],unused: u64,flags: u32) -> u64 = "LoadLibraryExW"
@@ -374,14 +377,35 @@ fn sources(e: u64,b: u64) -> bool needs { Java,std.Unsafe } {
     true
 }
 
-fn probe() -> u8 needs { Native,Java,std.Unsafe,std.sys.Host } {
+// Verify the worker's own fixed Windows role before argument dispatch.
+// This is not an identity check for a remote caller or a Vault grant.
+fn worker_role() -> u8 needs { Native,std.Unsafe } {
     let token = 0u64
     if Native.token(Native.process(),8,mut token) == 0 { return 89 }
     defer { let _ = Native.close(token) }
-    let isolated = 0u32
+    // x64 TOKEN_APPCONTAINER_INFORMATION plus SECURITY_MAX_SID_SIZE.
+    let buf = Native.alloc(64,80)
+    if buf == 0 { return 224 }
+    defer { let _ = Native.release(buf) }
     let used = 0u32
-    if Native.info(token,29,mut isolated,4,mut used) == 0 || isolated != 1 { return 90 }
+    if Native.info(token,29,buf,4,mut used) == 0 || used != 4 ||
+        std.ffi.Ptr.from_raw<u32>(buf).read() != 1 { return 90 }
+    if Native.info(token,31,buf,80,mut used) == 0 || used < 8 || used > 80 { return 224 }
+    let actual = read(buf)
+    if actual == 0 { return 224 }
+    let name = std.sys.utf8_to_utf16_nul("Torus.W0.Disposable.kmpstage")
+    let expected = 0u64
+    if Native.derive_role(name.view_of(),mut expected) != 0 || expected == 0 { return 224 }
+    defer { let _ = Native.free_role(expected) }
+    if Native.same_role(actual,expected) == 0 { return 225 }
+    0
+}
+
+fn probe() -> u8 needs { Native,Java,std.Unsafe,std.sys.Host } {
+    let role = worker_role()
+    if role != 0 { return role }
     let args = std.os.args()
+    if args.len() == 2 && args[0] == "identity-only" && args[1] == "0" { return 0 }
     if args.len() != 2 || (!journal_mode(args[0]) && args[0] != "kmppolicy" && args[0] != "kmpecho" && args[0] != "kmpguard" && args[0] != "kmpreceipt" && args[0] != "kmpintent" && args[0] != "kmphold" && args[0] != "kmpcommit" && args[0] != "kmpwelcome" && args[0] != "kmpstage" && args[0] != "kmpseal" && args[0] != "kmpread") || args[1] != "0" { return 91 }
     if journal_mode(args[0]) { return journal_entry(args[0]) }
     run_provider(args[0])
