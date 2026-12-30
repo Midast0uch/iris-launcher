@@ -2,6 +2,10 @@
 
 v3.13 · Wave 0 · T0.2.7b · CT-54 Windows control · Recovery held
 
+The current [Windows permission comparison](permission.md) tests
+withdrawal while the writer is running. Use the current sources for
+that comparison. Earlier results below retain their original scope.
+
 The [paired restore comparison](paired.md) adds two historical read
 results to the build below. Use the original revision `cee2159` for
 the build 2 hashes. Keep its inputs and measurements separate.

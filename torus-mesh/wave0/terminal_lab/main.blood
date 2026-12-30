@@ -55,6 +55,105 @@ fn valid_entry(sha: u64,key: u64,i: u64,sig: [u8]) -> bool needs { RestartCng } 
     frame_hash(sha,i,mut hash[0..32]) && RestartCng.verify(key,0,hash[0..32],32,sig,64,0) == 0
 }
 
+// The name correlates this one synthetic issuer. It authenticates nobody.
+// Only the issuer creates a manual-reset event. No operation resets it.
+fn veto_name(root: str) -> str needs { Lab,std.sys.Host } {
+    let pin = [0u8;73]
+    if read_binary(root,"pin",mut pin[0..73]) != 72 { return "" }
+    let name: str = "Local\\HEKAU.W0.HKT1."
+    std.enc.push_hex(mut name,pin[0..72],72)
+    name
+}
+
+fn create_veto(root: str) -> u64 needs { Lab,Veto,std.sys.Host } {
+    let name = veto_name(root)
+    if name.len == 0 { return 0 }
+    let wide = std.sys.utf8_to_utf16_nul(name)
+    let h = Veto.create(0,1,0,wide.view_of())
+    if h != 0 && Lab.error() == 183 { let _ = Lab.close(h); return 0 }
+    h
+}
+
+fn cancel_live(root: str) -> bool needs { Lab,Veto,std.sys.Host } {
+    let name = veto_name(root)
+    if name.len == 0 { return false }
+    let wide = std.sys.utf8_to_utf16_nul(name)
+    let h = Veto.open(2,0,wide.view_of())
+    if h == 0 { return false }
+    let ok = Veto.signal(h) != 0
+    Lab.close(h) != 0 && ok
+}
+
+// A submitter may observe the issuer's signal, never recreate or reset it.
+fn offer_enabled(root: str) -> bool needs { Lab,Veto,std.sys.Host } {
+    let name = veto_name(root)
+    if name.len == 0 { return false }
+    let wide = std.sys.utf8_to_utf16_nul(name)
+    let h = Veto.open(1048576,0,wide.view_of())
+    if h == 0 { return false }
+    let clear = Veto.wait(h,0) == 258
+    Lab.close(h) != 0 && clear
+}
+
+// A terminal signature covers only the exact original outcome. Suffixes
+// are local ordering evidence. They cannot grant a new operation.
+fn ordered_revision(order: str,prefix: str) -> u8 {
+    if order == prefix { return 1 }
+    if order == "$prefix|revoke2" { return 2 }
+    if order == "$prefix|revoke2|allow3" { return 3 }
+    if order == "$prefix|revoke2|allow3|revoke4" { return 4 }
+    0
+}
+
+fn apply_change(sha: u64,key: u64,root: str,h: u64,policy: u64,op: str) -> u8 needs { Lab,RestartCng,Veto,std.sys.Host } {
+    let order = read_all(h)
+    let rev = revision(read_all(policy))
+    if rev == 0 { return 25 }
+    let pending = ordered_revision(order,outcome(0)) == rev
+    if !pending && ordered_revision(order,outcome(1)) != rev &&
+        ordered_revision(order,outcome(2)) != rev { return 44 }
+    let cmd = if op == "regrant" { "regrant" } else { "revoke" }
+    if cmd == "regrant" && rev != 2 || cmd == "revoke" && rev != 1 && rev != 3 { return 37 }
+    // Latch before either write. A missing live issuer cannot acknowledge
+    // withdrawal of a still unresolved pending request.
+    if pending && rev == 1 && !cancel_live(root) { return 41 }
+    if op == "stop-veto" { return stop(89) }
+    // A terminal append with no receipt is unresolved. Do not advance
+    // either history from that state or from a different issuer's proof.
+    let proof = [0u8;129]
+    let n = read_binary(root,"proof",mut proof[0..129])
+    if n == 0 { return 42 }
+    if n != 64 && n != 128 { return 43 }
+    if !valid_entry(sha,key,0,proof[0..64]) { return 43 }
+    if pending && n != 64 { return 44 }
+    if !pending {
+        if n != 128 { return 41 }
+        let prior = terminal_result(sha,key,order,proof[64..128])
+        if prior != 46 && prior != 47 { return prior }
+    }
+    let rc = change(h,rev,cmd)
+    if rc != 12 && rc != 13 { return rc }
+    if op == "stop-order" { return stop(90) }
+    change(policy,rev,cmd)
+}
+
+fn order_change(sha: u64,key: u64,root: str,op: str) -> u8 needs { Lab,RestartCng,Veto,std.sys.Host } {
+    let h = acquire("$root\\owner-order","order",false,true)
+    if h == 0 {
+        if Lab.error() == 32 { return 36 }
+        return 42
+    }
+    let policy = acquire("$root\\state","policy",false,true)
+    if policy == 0 {
+        let busy = Lab.error() == 32
+        if Lab.close(h) == 0 { return 28 }
+        return if busy { 36 } else { 25 }
+    }
+    let rc = apply_change(sha,key,root,h,policy,op)
+    let closed = Lab.close(policy)
+    if Lab.close(h) == 0 || closed == 0 { return 28 }
+    rc
+}
 
 // Only the running issuer creates this temporary slot. Windows removes
 // the name on close. Offers never go into a restored pending order.
@@ -69,6 +168,33 @@ fn slot(root: str,create: bool) -> u64 needs { Lab,std.sys.Host } {
     h
 }
 
+// The order is already exclusive. Take the policy first among the six
+// inputs so serialized revocation and this transition cannot overlap.
+// A claim for revision one never becomes a revision-three operation.
+fn lock_inputs(root: str,mut held: [u64]) -> u8 needs { Lab,std.sys.Host } {
+    let dir = "$root\\state"
+    let names = ["policy","access","clock","candidate","approval","decision"]
+    let expected = [policy_base(),"unlocked","100",target(),approved(),decided()]
+    for i in 0..6 {
+        held[i] = acquire(dir,names[i],false,false)
+        if held[i] == 0 {
+            if Lab.error() == 32 { return 36 }
+            return 33
+        }
+        if read_all(held[i]) != expected[i] { return 33 }
+    }
+    0
+}
+
+fn unlock_inputs(held: [u64]) -> bool needs { Lab } {
+    let ok = true
+    for i in 0..6 {
+        let h = held[5u64-i]
+        if h != 0 && Lab.close(h) == 0 { ok = false }
+    }
+    ok
+}
+
 fn finish_order(sha: u64,key: u64,root: str,h: u64,box: u64,op: str) -> u8 needs { Lab,RestartCng,std.sys.Host } {
     if read_all(h) != outcome(0) { return 41 }
     let request = read_all(box)
@@ -81,6 +207,8 @@ fn finish_order(sha: u64,key: u64,root: str,h: u64,box: u64,op: str) -> u8 needs
     let used = 0u32
     if Lab.read(journal,mut b[0..65],65,mut used,0) == 0 || used != 64 { return 43 }
     if !valid_entry(sha,key,0,b[0..64]) { return 43 }
+    // A bounded lab barrier lets the competing revoker observe contention.
+    if matches("$root\\owner-order","pause","PAUSE") && !pause_at("$root\\state") { return 35 }
     if !save(h,if accept { "|offer-send|accepted" } else { "|offer-close|closed" }) { return 29 }
     if op == "stop-accept" { return stop(87) }
     if !publish(sha,key,journal,if accept { 1u64 } else { 2u64 }) { return 29 }
@@ -88,40 +216,59 @@ fn finish_order(sha: u64,key: u64,root: str,h: u64,box: u64,op: str) -> u8 needs
     if accept { 16u8 } else { 17u8 }
 }
 
-fn issue(sha: u64,key: u64,root: str,op: str) -> u8 needs { Lab,RestartCng,std.sys.Host } {
-    let dir = "$root\\owner-order"
-    let client = "$root\\state"
-    if !matches(client,"candidate",target()) || !matches(client,"decision",decided()) ||
-        !matches(client,"approval",approved()) || !matches(client,"policy",policy_base()) ||
-        !matches(client,"access","unlocked") || !matches(client,"clock","100") { return 33 }
-    let order = acquire(dir,"order",false,true)
-    if order == 0 { return 42 }
-    if read_all(order) != baseline() { let _ = Lab.close(order); return 26 }
+fn reserve(sha: u64,key: u64,root: str,order: u64) -> u8 needs { Lab,RestartCng,std.sys.Host } {
+    if read_all(order) != baseline() { return 26 }
     let proof = acquire(root,"proof",true,true)
-    if proof == 0 { let _ = Lab.close(order); return 19 }
+    if proof == 0 { return 19 }
     let ok = publish(sha,key,proof,0) && save(order,"|pending")
-    let closed = Lab.close(proof)
-    if Lab.close(order) == 0 || closed == 0 || !ok { return 29 }
+    if Lab.close(proof) == 0 || !ok { return 29 }
+    0
+}
+
+// Only the issuer may persist a claim or its terminal outcome. Discard
+// the entire snapshot before waiting for an offer, even after success.
+fn transition(sha: u64,key: u64,root: str,box: u64,veto: u64,op: str) -> u8 needs { Lab,RestartCng,Veto,std.sys.Host } {
+    let order = acquire("$root\\owner-order","order",false,true)
+    if order == 0 {
+        if Lab.error() == 32 { return 36 }
+        return 42
+    }
+    let held = [0u64;6]
+    let result = lock_inputs(root,mut held[0..6])
+    // Only WAIT_TIMEOUT means the live cancellation has not been signaled.
+    if result == 0 && Veto.wait(veto,0) != 258 { result = 33 }
+    if result == 0 {
+        result = if box == 0 { reserve(sha,key,root,order) }
+            else { finish_order(sha,key,root,order,box,op) }
+    }
+    let released = unlock_inputs(held[0..6])
+    if Lab.close(order) == 0 || !released { return 28 }
+    result
+}
+
+fn issue(sha: u64,key: u64,root: str,op: str) -> u8 needs { Lab,RestartCng,Veto,std.sys.Host } {
+    let dir = "$root\\owner-order"
+    let veto = create_veto(root)
+    if veto == 0 { return 39 }
+    defer { let _ = Lab.close(veto) }
+    let rc = transition(sha,key,root,0,veto,op)
+    if rc != 0 { return rc }
     if op == "stop-pending" { return stop(85) }
     let box = slot(root,true)
     if box == 0 { return 42 }
     defer { let _ = Lab.close(box) }
     if !save(box,"open|") { return 29 }
     if !pause_at(dir) { return 35 }
-    let h = acquire(dir,"order",false,true)
-    if h == 0 { return 36 }
-    let rc = finish_order(sha,key,root,h,box,op)
-    if Lab.close(h) == 0 { return 28 }
-    rc
+    transition(sha,key,root,box,veto,op)
 }
 
 fn terminal_result(sha: u64,key: u64,order: str,sig: [u8]) -> u8 needs { RestartCng } {
     if valid_entry(sha,key,1,sig) {
-        if order != outcome(1) { return 44 }
+        if ordered_revision(order,outcome(1)) == 0 { return 44 }
         return 46
     }
     if valid_entry(sha,key,2,sig) {
-        if order != outcome(2) { return 44 }
+        if ordered_revision(order,outcome(2)) == 0 { return 44 }
         return 47
     }
     43
@@ -148,7 +295,7 @@ fn compare_pending(sha: u64,key: u64,root: str,claim: [u8]) -> u8 needs { Lab,Re
     result
 }
 
-fn reconcile(sha: u64,key: u64,root: str,h: u64,op: str) -> u8 needs { Lab,RestartCng,std.sys.Host } {
+fn reconcile(sha: u64,key: u64,root: str,h: u64,op: str) -> u8 needs { Lab,RestartCng,Veto,std.sys.Host } {
     let order = read_all(h)
     let b = [0u8;129]
     let n = read_binary(root,"proof",mut b[0..129])
@@ -156,7 +303,10 @@ fn reconcile(sha: u64,key: u64,root: str,h: u64,op: str) -> u8 needs { Lab,Resta
     if n != 64 && n != 128 { return 43 }
     if !valid_entry(sha,key,0,b[0..64]) { return 43 }
     if n == 128 { return terminal_result(sha,key,order,b[64..128]) }
-    if order != outcome(0) { return 41 }
+    if order != outcome(0) {
+        if ordered_revision(order,outcome(0)) > 1 && (op == "caller-head" || op == "destination-head") { return 33 }
+        return 41
+    }
     if op == "caller" || op == "destination" {
         return compare_pending(sha,key,root,b[0..64])
     }
@@ -166,12 +316,26 @@ fn reconcile(sha: u64,key: u64,root: str,h: u64,op: str) -> u8 needs { Lab,Resta
     if box == 0 { return 41 }
     defer { let _ = Lab.close(box) }
     if read_all(box) != "open|" { return 41 }
-    if !save(box,if send { "send" } else { "close" }) { return 29 }
+    if !offer_enabled(root) { return 33 }
+    let held = [0u64;6]
+    let status = lock_inputs(root,mut held[0..6])
+    if status == 0 && !save(box,if send { "send" } else { "close" }) { status = 29 }
+    if !unlock_inputs(held[0..6]) { return 28 }
+    if status != 0 { return status }
     if send { 12u8 } else { 13u8 }
 }
 
+fn changing_policy(op: str) -> bool {
+    op == "revoke" || op == "regrant" || op == "stop-veto" || op == "stop-order"
+}
+
+fn verifier_operation(op: str) -> bool {
+    op == "caller" || op == "destination" || op == "caller-head" || op == "destination-head" || changing_policy(op)
+}
+
 // The two read roles never create a missing order or submit a proposal.
-fn inspect_restart(sha: u64,key: u64,root: str,op: str) -> u8 needs { Lab,RestartCng,std.sys.Host } {
+fn inspect_restart(sha: u64,key: u64,root: str,op: str) -> u8 needs { Lab,RestartCng,Veto,std.sys.Host } {
+    if changing_policy(op) { return order_change(sha,key,root,op) }
     let send = op == "caller-head"
     let write = send || op == "destination-head"
     let role = if send || op == "caller" { "caller" } else { "destination" }
@@ -187,16 +351,18 @@ fn inspect_restart(sha: u64,key: u64,root: str,op: str) -> u8 needs { Lab,Restar
 }
 
 pub fn main() -> u8 {
-    provide { Lab,RestartCng,std.sys.Host } {
+    provide { Lab,RestartCng,Veto,std.sys.Host } {
         std.sys.Stdio.eprintln("Recovery HELD. Synthetic outcome only.")
         let root = root_dir()
         let args = std.os.args()
         if root.len == 0 || args.len() != 1 { return 2 }
         let op = args[0]
         let dir = "$root\\owner-order"
-        if op == "release" || op == "resume" {
-            let barrier = if op == "release" { dir } else { "$root\\state" }
-            if !matches(barrier,"ready","READY") || !put(barrier,"go","GO") { return 35 }
+        if op == "release" || op == "release-locked" || op == "resume" {
+            let barrier = if op == "resume" { "$root\\state" } else { dir }
+            if !matches(barrier,"ready","READY") { return 35 }
+            if op == "release-locked" && !put(dir,"pause","PAUSE") { return 35 }
+            if !put(barrier,"go","GO") { return 35 }
             return 11
         }
         if op == "delayed-send" || op == "delayed-close" {

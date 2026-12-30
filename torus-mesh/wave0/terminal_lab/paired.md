@@ -52,7 +52,7 @@ For each restored pending input, put copies of the corresponding
 Run `caller`, `destination`, `send` and `close` in separate processes.
 Verify the inputs after each call.
 
-The [reader](main.blood#L133) requires a verified local pending signature
+The [reader](main.blood#L280) requires a verified local pending signature
 and the exact pending order. It compares the original signature bytes
 and verifies the terminal signature and order with the original key.
 Neither reader substitutes a key from the reference. Both roles use

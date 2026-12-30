@@ -3,7 +3,7 @@ Package {
     version: "0.5.0"
     entry: "physical_destination.main"
     ffi: Ffi {
-        symbols: ["GetModuleFileNameW","CreateDirectoryW","CreateFileW","ReadFile","WriteFile","FlushFileBuffers","CloseHandle","GetTickCount64","Sleep","GetLastError","GetCurrentProcess","TerminateProcess","BCryptGenerateKeyPair","BCryptFinalizeKeyPair","BCryptExportKey","BCryptImportKeyPair","BCryptDestroyKey","BCryptSignHash","BCryptVerifySignature","BCryptOpenAlgorithmProvider","BCryptCloseAlgorithmProvider","BCryptHash"]
+        symbols: ["GetModuleFileNameW","CreateDirectoryW","CreateFileW","ReadFile","WriteFile","FlushFileBuffers","CloseHandle","GetTickCount64","Sleep","GetLastError","GetCurrentProcess","TerminateProcess","CreateEventW","OpenEventW","SetEvent","WaitForSingleObject","BCryptGenerateKeyPair","BCryptFinalizeKeyPair","BCryptExportKey","BCryptImportKeyPair","BCryptDestroyKey","BCryptSignHash","BCryptVerifySignature","BCryptOpenAlgorithmProvider","BCryptCloseAlgorithmProvider","BCryptHash"]
         windows: Link { libs: ["kernel32","bcrypt"] }
     }
 }

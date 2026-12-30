@@ -135,8 +135,12 @@ fn inspect_restart(sha: u64,key: u64,root: str,op: str) -> u8 needs { Lab,Restar
     54
 }
 
+fn verifier_operation(op: str) -> bool {
+    op == "caller" || op == "destination" || op == "caller-head" || op == "destination-head"
+}
+
 pub fn main() -> u8 {
-    provide { Lab,RestartCng,std.sys.Host } {
+    provide { Lab,RestartCng,Veto,std.sys.Host } {
         std.sys.Stdio.eprintln("Recovery HELD. Synthetic restart only.")
         let args = std.os.args()
         let root = root_dir()

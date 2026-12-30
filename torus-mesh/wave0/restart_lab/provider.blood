@@ -15,9 +15,18 @@ extern service RestartCng {
     fn hash(alg: u64,key: u64,key_size: u32,@ptr bytes: [u8],size: u32,@ptr mut out: [u8],n: u32) -> i32 = "BCryptHash"
 }
 
+// The terminal lab's issuer uses this service for one process lifetime.
+// It never supplies a credential or substitutes for a signed record.
+extern service Veto {
+    fn create(attributes: u64,manual: i32,initial: i32,@ptr name: [u16]) -> u64 = "CreateEventW"
+    fn open(rights: u32,inherit: i32,@ptr name: [u16]) -> u64 = "OpenEventW"
+    fn signal(h: u64) -> i32 = "SetEvent"
+    fn wait(h: u64,ms: u32) -> u32 = "WaitForSingleObject"
+}
+
 struct Session { sha: u64, ec: u64 }
 
-fn provision(s: Session,root: str,op: str) -> u8 needs { Lab,RestartCng,std.sys.Host } {
+fn provision(s: Session,root: str,op: str) -> u8 needs { Lab,RestartCng,Veto,std.sys.Host } {
     // Only a fresh fixture can issue. A surviving stream must never
     // acquire a replacement public pin, even if setup is invoked again.
     // Keep CREATE_NEW on both writes for competing initializers.
@@ -42,7 +51,7 @@ fn provision(s: Session,root: str,op: str) -> u8 needs { Lab,RestartCng,std.sys.
     issue(s.sha,key,root,op)
 }
 
-fn run_restart(root: str,op: str) -> u8 needs { Lab,RestartCng,std.sys.Host } {
+fn run_restart(root: str,op: str) -> u8 needs { Lab,RestartCng,Veto,std.sys.Host } {
     let sha = 0u64
     let ec = 0u64
     let hash_name = std.sys.utf8_to_utf16_nul("SHA256")
@@ -55,7 +64,7 @@ fn run_restart(root: str,op: str) -> u8 needs { Lab,RestartCng,std.sys.Host } {
     if op == "issue" || op == "stop-pending" || op == "stop-accept" || op == "stop-receipt" {
         return provision(s,root,op)
     }
-    if op != "caller" && op != "destination" && op != "caller-head" && op != "destination-head" { return 2 }
+    if !verifier_operation(op) { return 2 }
     let b = [0u8;73]
     if read_binary(root,"pin",mut b[0..73]) != 72 { return 25 }
     let verifier = 0u64

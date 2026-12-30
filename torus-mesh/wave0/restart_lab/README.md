@@ -2,6 +2,11 @@
 
 v3.13 · Wave 0 · T0.2.7b · CT-54 local comparison · Recovery held
 
+The original hashes below refer to revision `30ba515`. The
+[shared provider regression](../terminal_lab/permission.md#build-and-verification)
+covers the later service declarations. This reader does not issue
+policy changes or call the cancellation service.
+
 **A pending record cannot tell us whether the action happened.** Stopping
 on either side of acceptance gave the same pending result after restart.
 The outside observer counted zero acceptances in the first case and one
@@ -22,7 +27,7 @@ account, original witness or Vault participated.
 [original destination comparison](../acceptance_order/README.md).
 The only effect was a flushed append at a disposable destination. Only
 one preselected event and its complete policy history are legal. The
-[Windows provider](provider.blood#L20) generated a fresh in-memory
+[Windows provider](provider.blood#L29) generated a fresh in-memory
 P-256 test key for each new writer. Windows CNG did the hashing, signing
 and verification. Only the public verification blob was exported.
 The controller preserved that blob separately. A caller supplying both

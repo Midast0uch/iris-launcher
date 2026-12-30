@@ -396,6 +396,10 @@ their owning task. No unrun case counts as a pass.
        - [x] [Windows ordering and disclosure controls](wave0/acceptance_order/README.md).
          The observed denial bytes matched for present and absent events.
          Restoring the entire order allowed a repeat. No remote credit.
+       - [x] [Windows withdrawal during a queued operation](wave0/terminal_lab/permission.md).
+         A surviving issuer refused proposals and effects after its local
+         order and policy were restored. The signed claim blocked a second
+         issuer. No credit for a lost issuer plus missing records.
        - [ ] CT-54, D104 (AC66). Test identical restored inputs against
          separate permission records. Race both orders. Repeat at the
          actual destination across independent restore and process loss.
