@@ -333,7 +333,10 @@ their owning task. No unrun case counts as a pass.
        - [x] [Windows destination coverage](wave0/coverage_lab/README.md).
          Both writers now check the same three records in this local
          control. Restoring one destination no longer permitted a repeat.
-         Restoring all three still did. No independent transfer credit.
+         The [partial restore comparison](wave0/coverage_lab/restore.md)
+         found a repeat after restoring the coordinator and the former
+         writer's selected destination. The successor repeated after all
+         three were restored. No independent transfer credit.
        - [ ] CT-51, D97 (AC59). Interrupt each transfer phase. Prove the
          prior writer is excluded before the successor can advance. Partition
          and reconnect both paths. Never switch authority on timeout.

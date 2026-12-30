@@ -3,8 +3,10 @@
 v3.13 · Wave 0 · T0.2.7b · Windows controls for CT-51 and CT-55 · Recovery held
 
 **The revised writer refused to act when just its own earlier record
-was restored. Restoring all three records together still allowed a repeat.**
-These are disposable local observations. They do not qualify recovery.
+was restored.** The [partial restore comparison](restore.md) shows why
+restoring two records allowed a former writer to repeat an action.
+The successor repeated only after all three records were restored.
+These disposable local observations do not qualify recovery.
 
 ## Comparison
 
