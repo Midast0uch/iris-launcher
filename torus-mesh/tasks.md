@@ -244,6 +244,9 @@ their owning task. No unrun case counts as a pass.
          under one writer lock. Withhold output and rights. Reject wrong
          packages, stale policy, replacement state and double finalization.
          Interrupt promotion on both sides and verify one durable decision.
+       - [x] [Windows journal restore](wave0/evidence/ct42-policy.md).
+         Verify the two provider callbacks per restore and reject seven
+         mismatched policy or trace controls. Disposable reader only.
        - [ ] CT-42, D74 (AC37). Start locked and reapply verified policy
          at every restore. Test omitted rules, wrong device, stale evidence,
          offline revocation, changed membership and history restrictions.

@@ -3,7 +3,7 @@ namespace kmpstage
 // CT-38 private, fixed two-member experiment. No transport, host requests
 // or promotion. The only outputs are separate, create-only test files.
 struct RestartLab {
-    policy: u64, pending: u64, epoch: u64, decrypt: u64
+    policy: RestorePolicy, pending: u64, epoch: u64, decrypt: u64
 }
 
 fn restart_text(e: u64,b: u64,text: str) -> u64 needs { Java,std.Unsafe } {
