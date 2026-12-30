@@ -115,6 +115,38 @@ on 28 launches and 33 on 28. All refusals had empty stdout. All 112
 stderr streams were byte-identical. All 608 follow-up files rehashed.
 The order length remained observable for every present directory.
 
+## What a Windows launch must still prove
+
+Source review at `9e384d5`. The caller has no command that opens a
+history record. The 56 launches above checked its replies. A separate
+observer with ordinary user access inspected the files. These results
+leave two different questions open.
+
+1. **What can the deployed caller see?** The existing
+   [launcher](../proof/isolate.blood#L221-L253) has no history role.
+   A candidate is a distinct [AppContainer](https://learn.microsoft.com/en-us/windows/win32/secauthz/appcontainer-isolation)
+   with no network capabilities, no worker storage access and only the
+   required private channel. Verify the actual image, token and
+   [profile lifetime](../evidence/ct38-role.md#same-program-in-two-roles).
+   Test a visible control and protected copy under the same role.
+2. **What can another program under the same user see?** Confining
+   only the caller cannot remove that program's ordinary access.
+   Require separate protection of worker storage, parent directories,
+   temporary files and sidecars. Observe enumeration, known-path opens,
+   existence, size and timestamps under each identity. Keep the target
+   unqualified if the observer can distinguish the two histories.
+
+The [pipe setup](../proof/isolate.blood#L144-L156) creates inheritable
+ends. The launcher supplies a [handle list](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-updateprocthreadattribute)
+with two endpoints for ordinary roles and three or four for paired work.
+Its [fresh process access checks](../proof/isolate.blood#L275-L290)
+cannot establish what a child inherited at creation. Compare explicit
+inclusion and omission of the same harmless, readable fixture handle.
+Observe the child directly and keep launcher output separate. The
+existing startup structure assigns stdin and stdout but leaves the
+stderr slot zero. The launcher's own status lines and bounded pipe
+preview cannot establish equality of the child's two output streams.
+
 ## Limits
 
 The cold program deliberately has no allowed operation. It cannot qualify

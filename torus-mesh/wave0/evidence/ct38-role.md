@@ -17,10 +17,21 @@ This runs before argument dispatch, storage access or provider startup.
 An unavailable token, failed membership check or indeterminate role
 stops processing. The historical role name remains unchanged.
 
-The [launcher](../proof/isolate.blood) passes the same inert
-`identity-only 0` arguments to the same image. Run `check-kmp-role`
-and `check-other-role` under the existing disposable kmpstage and bcstage
-profiles. Neither needs access to a group. Also run the image directly.
+The [launcher](../proof/isolate.blood#L185-L202) passed the same inert
+`identity-only 0` arguments to the same image for `check-kmp-role` and
+`check-other-role`. They used the disposable kmpstage and bcstage role
+names. Neither needed access to a group. The direct run was separate.
+
+**Profile lifetime correction, 30 December.** At the original revision
+`cee21598ae76721f538282e6eb7757722991ef79` and at `9e384d5`, the display
+path derives a SID and returns without launching a worker. The
+[execution path](../proof/isolate.blood#L487-L490) requests profile creation.
+After success it schedules deletion on scope exit. A failed creation
+stops the launch. A cleanup error is reported separately. There is no
+branch here that opens a provisioned profile for a read-only launch.
+The original description of existing profiles was inaccurate. The role
+comparison and preservation of application files establish neither an
+uninterrupted profile lifetime nor successful cleanup after every exit.
 
 | Worker | Ordinary process | kmpstage | bcstage |
 | --- | --- | --- | --- |
@@ -67,9 +78,10 @@ establish both rounds. No launcher or worker remained between calls.
 
 Windows x64 Blood check and build passed. The final eight worker and
 twelve launcher sources matched the checkout. The earlier build and
-its evidence remain separate. The current journal uses the disposable
-`ct38role` directory. Other provider modes still point to the earlier
-provider image and receive no credit for these checks.
+its evidence remain separate. The tested journal used the disposable
+`ct38role` directory. Other provider modes pointed to the earlier
+provider image and receive no credit for these checks. The later
+[policy comparison](ct42-policy.md) used a different worker and launcher.
 
 | Final image | SHA-256 |
 | --- | --- |
