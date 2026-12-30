@@ -1720,6 +1720,29 @@ for that failure. With no surviving distinction, identical old inputs are
 indistinguishable. Keep that path disabled even when signatures verify.
 Never use the test controller's knowledge as a production signal.
 
+### Restore coverage for the two owner computers
+
+Apply D85, D90 and D101 to each scope before enabling a recovery path.
+The [joint file comparison](wave0/joint_guard/README.md) used two physical
+computers. Its local mirror did not observe the remote change until a
+new sample arrived. Neither an operator nor a development service belongs
+in the runtime decision. A Git revision identifies source, never the
+current owner decision.
+
+| What could have rewound | Evidence still needed | Result without it |
+| --- | --- | --- |
+| One client, accepting authority still running | Fresh authenticated response from the enrolled, continuing writer for the exact decision, grants and claim | Keep the claim pending and hold dependent work |
+| Both application stores | A proven surviving order outside both file restores, with every writer bound to it | Preserve earlier evidence. No automatic selection of the larger sequence |
+| Observing process lost, stale mirror, unavailable authority or uncertain restore scope | Re-establish continuity from the qualified source, independently of the restored state | Suspend use. A new observation cannot inherit the earlier session |
+| Both devices and all records they can restore together | A separately proven surviving authority or qualified hardware for this failure | Disable in-place recovery even when every signature and position agrees |
+
+If no such source exists, D71 governs fresh admission. First exclude
+the retired writer and verify the new identity binding and approvals.
+Until then, preserve drafts and unresolved actions without dispatch.
+Never convert an old pending operation into a fresh send. Allow only
+independently qualified scopes to continue. No row currently qualifies
+whole-device joint recovery on Windows and macOS.
+
 **Participation (D102, CT-54) [proof].** Protect a transition if restoring
 it could change authority, membership, an accepted group state or permission
 to repeat an effect. Include related grants, revocations, authority transfer

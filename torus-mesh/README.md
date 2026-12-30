@@ -9,9 +9,12 @@ happened. A separate, current permission determines what may happen next.
 [Restoring a policy file](wave0/authorization_lab/README.md) revived an
 old approval in a disposable trial. [The new contracts](design.md#owner-checkpoints)
 require independent evidence of the latest decision, permission and effect.
-The [latest Windows test](wave0/acceptance_order/README.md) preserved one
-acceptance after a client restore. Restoring the destination as well allowed
-a repeat. CT-46, CT-47 and CT-53–55 remain open. No live use.
+The [Mac comparison](wave0/acceptor_lab/README.md#physical-comparison-with-the-mac)
+suppressed a duplicate while the accepting order survived. During the
+[joint rewind](wave0/joint_guard/README.md) Windows still saw the later
+state until its copy of the Mac measurement changed. No qualified source
+of current state survives a full restore of both computers. Dependent
+operations stay paused. CT-46, CT-47 and CT-53–55 remain open. No live use.
 
 HEKAU retains the historical Torus names for the project directory, Core,
 protocols, signed identities, fixtures and historical evidence. A branding

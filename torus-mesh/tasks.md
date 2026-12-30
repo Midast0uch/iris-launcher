@@ -283,6 +283,11 @@ their owning task. No unrun case counts as a pass.
          Two runs of eight readers distinguished a reserved operation
          from a lost final decision while the parent stayed current.
          Joint rewind matched a stale signed reply. No gate credit.
+       - [x] [Joint application file comparison](wave0/joint_guard/README.md).
+         Windows compared both CT-46 publications. The Mac restored its
+         separate projection. A stale local copy hid the Mac change until
+         refreshed. A cold mismatch proved no continuity. No full device,
+         independent witness or recovery credit.
        - [ ] CT-47, D85 (AC47). Reproduce the CT-46 pair with identical
          restored files. Authenticate an enrolled witness beyond the restore
          boundary. Test stale complete state, joint rollback, replay and

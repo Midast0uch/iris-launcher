@@ -1,0 +1,9 @@
+Package {
+    name: "joint_guard"
+    version: "0.1.0"
+    entry: "joint_guard.main"
+    ffi: Ffi {
+        symbols: ["CreateFileW","ReadFile","CloseHandle","GetLastError","BCryptOpenAlgorithmProvider","BCryptCloseAlgorithmProvider","BCryptHash","BCryptGenRandom"]
+        windows: Link { libs: ["kernel32","bcrypt"] }
+    }
+}

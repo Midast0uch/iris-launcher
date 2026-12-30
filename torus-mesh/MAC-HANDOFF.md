@@ -35,10 +35,16 @@ The [Windows transfer control](wave0/transfer_lab/README.md) stopped
 delayed requests while a shared record remained current. Restoring its
 earlier bytes let the former writer act again. The open question is
 whether a separate destination can enforce exclusion during a partition.
-The [Windows coverage comparison](wave0/coverage_lab/README.md) required
-both writers to check a coordinator and two destinations. Restoring one
-destination no longer allowed a repeat. Restoring all three still did.
-No Mac rerun requested. CT-51 and CT-55 remain open.
+The [Windows coverage comparison](wave0/coverage_lab/restore.md) showed
+which records carry evidence. Restoring the coordinator and the selected
+destination erased the earlier writer's action. The successor needed
+all three records to rewind before a repeat became possible.
+The [physical comparison](wave0/acceptor_lab/README.md#physical-comparison-with-the-mac)
+and [Mac client rewind](wave0/evidence/mac-joint-continuity.md) are complete.
+Do not repeat them. Keep the accepting order and its evidence unchanged.
+The [Windows observer](wave0/joint_guard/README.md) detected the older pair
+only after the measurement was refreshed. There is no live transport or
+independent authority in that comparison. CT-47, CT-51 and CT-55 remain open.
 An old destination can report no record.
 Neither an empty result nor a previous acceptance permits sending again.
 No live rollout, fresh enrollment, hardware change or recovery is authorized.

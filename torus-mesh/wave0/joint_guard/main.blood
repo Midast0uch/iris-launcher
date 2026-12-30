@@ -1,0 +1,149 @@
+namespace joint_guard
+
+// CT-47. One observation window over two separate synthetic histories.
+// No private key, store mutation, recovery, promotion or delivery surface.
+extern service Evidence {
+    fn random(alg: u64,@ptr mut data: [u8],len: u32,flags: u32) -> i32 = "BCryptGenRandom"
+    fn file(@ptr path: [u16],access: u32,share: u32,security: u64,mode: u32,flags: u32,template: u64) -> u64 = "CreateFileW"
+    fn read(file: u64,@ptr mut data: [u8],len: u32,mut n: u32,ov: u64) -> i32 = "ReadFile"
+    fn close(file: u64) -> i32 = "CloseHandle"
+    fn error() -> u32 = "GetLastError"
+    fn open(mut alg: u64,@ptr name: [u16],impl: u64,flags: u32) -> i32 = "BCryptOpenAlgorithmProvider"
+    fn release(alg: u64,flags: u32) -> i32 = "BCryptCloseAlgorithmProvider"
+    fn hash(alg: u64,key: u64,n: u32,@ptr data: [u8],len: u32,@ptr mut out: [u8],size: u32) -> i32 = "BCryptHash"
+}
+
+fn measure(alg: u64,h: u64) -> str needs { Evidence } {
+    let data = [0u8;8193]
+    let used = 0u64
+    while used < 8193 {
+        let got = 0u32
+        if Evidence.read(h,mut data[used..8193],(8193u64-used).to_u32(),mut got,0) == 0 { return "" }
+        if got == 0 { break }
+        used = used+got.to_u64()
+    }
+    if used == 0 || used > 8192 { return "" }
+    let sum = [0u8;32]
+    if Evidence.hash(alg,0,0,data[0..used],used.to_u32(),mut sum[0..32],32) != 0 { return "" }
+    let hex: str = ""
+    std.enc.push_hex(mut hex,sum[0..32],32)
+    hex
+}
+
+struct Positions { early: str, pending: str, accepted: str }
+
+// The operator verifies the archived measurements before starting.
+// These comparison records cannot confer authority or initialize a store.
+fn references(alg: u64) -> Positions needs { Evidence,std.sys.Host } {
+    let labels = ["origin","pending","accepted"]
+    let sums = ["","",""]
+    for i in 0..3 {
+        let name = labels[i]
+        let path = std.sys.utf8_to_utf16_nul("reference\\$name.bin")
+        let h = Evidence.file(path.view_of(),2147483648,0,0,3,2097280,0)
+        if h == 18446744073709551615 { break }
+        let hash = measure(alg,h)
+        if Evidence.close(h) == 0 || hash.len != 64 { break }
+        sums[i] = hash
+    }
+    Positions { early:sums[0].clone(),pending:sums[1].clone(),accepted:sums[2].clone() }
+}
+
+// Hold all acquired handles through this comparison. Missing decision
+// bytes may be an interrupted write. They never mean permission to retry.
+fn compare_views(alg: u64,p: Positions) -> u8 needs { Evidence,std.sys.Host } {
+    let names = ["pending","peer","reply","decision","mac"]
+    let handles = [0u64;5]
+    let hashes = ["","","","",""]
+    let result = 0u8
+    for i in 0..5 {
+        let label = names[i]
+        let path = std.sys.utf8_to_utf16_nul("views\\$label.bin")
+        let h = Evidence.file(path.view_of(),2147483648,0,0,3,2097280,0)
+        if h == 18446744073709551615 {
+            let why = Evidence.error()
+            if i == 3 && why == 2 { continue }
+            result = if why == 32 { 36u8 } else { 42u8 }
+            break
+        }
+        handles[i] = h
+        let hash = measure(alg,h)
+        if hash.len != 64 { result = 43; break }
+        hashes[i] = hash
+    }
+    for i in 0..5 {
+        let h = handles[4u64-i]
+        if h != 0 && Evidence.close(h) == 0 { result = 28 }
+    }
+    if result != 0 { return result }
+    // Public CT-46 sealed test measurements. The Mac event is a separate
+    // comparison axis. Neither event is a receipt for the other one.
+    if hashes[0] != "5c68bc377f6ba41cfee2f024a56d1ff627dfecc037cf88d5504bf249e9724387" ||
+        hashes[1] != "30356ab5377035ba2a85012e73dfa28a0909b7cc091609e143e65d5ec73093f2" ||
+        hashes[2] != "749a3c2d306c6c33967e4e7768a1c2596678a10b3a6a27768b7a69614968d0ac" { return 43 }
+    if hashes[3] != "" && hashes[3] != "08c52a6a850b0def108ee4a920be894ea48833c118c65ac260a26857ad3f8e4e" { return 44 }
+    if hashes[4] == p.pending { return 27 }
+    if hashes[4] == p.early { return if hashes[3] == "" { 53 } else { 52 } }
+    if hashes[4] != p.accepted { return 45 }
+    if hashes[3] == "" { return 51 }
+    46
+}
+
+fn line_in(limit: u64) -> str needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let input = std.bytes.Bytes.new()
+    while input.len() < limit {
+        if std.sys.Stdio.read_in_max(mut input,1)? == 0 { return "" }
+        if input.view_of()[input.len()-1] == 10 { break }
+    }
+    input.to_str() ?? ""
+}
+
+fn observe(alg: u64) -> u8 needs { Evidence,std.sys.Host } fails { std.sys.IoError } {
+    let args = std.os.args()
+    if args.len() != 1 { return 2 }
+    if args[0] != "watch" { return 2 }
+    let p = references(alg)
+    if p.accepted.len != 64 || p.pending == p.accepted || p.early == p.pending ||
+        p.early == p.accepted { return 40 }
+    // Match ordered role digests supplied by the controller independently
+    // of this process's restore set. They identify historical test inputs.
+    let a = p.early
+    let b = p.pending
+    let c = p.accepted
+    let expected = line_in(194)?
+    if expected != "$a$b$c\n" && expected != "$a$b$c\r\n" { return 40 }
+    let first = compare_views(alg,p)
+    if first != 46 { return first }
+    // This public correlation tag identifies one process lifetime only.
+    // The independent controller keeps its original copy across restarts.
+    let tag = [0u8;16]
+    if Evidence.random(0,mut tag[0..16],16,2) != 0 { return 25 }
+    let label: str = ""
+    std.enc.push_hex(mut label,tag[0..16],16)
+    std.sys.Stdio.write_out("$label\n")?
+    // Queries can only narrow a conclusion. Restoring an exact copy after
+    // any discrepancy cannot clear the hold in this process.
+    let suspended = false
+    loop {
+        let line = line_in(35)?
+        let closing = line == "q$label\n" || line == "q$label\r\n"
+        if !closing && line != "r$label\n" && line != "r$label\r\n" { return 60 }
+        let seen = compare_views(alg,p)
+        if seen != 46 { suspended = true }
+        let verdict = if suspended && seen == 46 { 61u8 } else { seen }
+        if closing { return verdict }
+        std.sys.Stdio.write_out("$verdict\n")?
+    }
+}
+
+pub fn main() -> u8 {
+    provide { Evidence,std.sys.Host } {
+        std.sys.Stdio.eprintln("Recovery HELD. Historical comparison only.")
+        let alg = 0u64
+        let name = std.sys.utf8_to_utf16_nul("SHA256")
+        if Evidence.open(mut alg,name.view_of(),0,0) != 0 { return 25 }
+        let rc = observe(alg) catch { std.sys.IoError { .. } => 26 }
+        if Evidence.release(alg,0) != 0 { return 25 }
+        rc
+    }
+}

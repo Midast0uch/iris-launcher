@@ -2894,6 +2894,15 @@ supports a TPM counter with suitable hardware and authorization. Apple's
 describes passcode counter lockboxes. This review found no equivalent
 public general-purpose counter for macOS apps. No platform earned CT-48.
 
+#### T0.2.7b joint application rewind, 2026-12-30 UTC
+
+The [two-computer trial](wave0/joint_guard/README.md) detected a change
+between samples. It also reproduced an unchanged local reading after
+the Mac had rewound, and apparent agreement after the supplied reference
+changed with the inputs. The [restore coverage table](design.md#restore-coverage-for-the-two-owner-computers)
+records when to hold. No release, device replacement or hardware support
+was qualified. Preserve these controls for AC47, AC63 and AC68.
+
 #### T0.2.7b v3.11 signed continuity control, 2026-12-27
 
 The [Windows case log](wave0/evidence/recovery-v3.11.md) records two
