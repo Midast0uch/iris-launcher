@@ -149,6 +149,10 @@ preview cannot establish equality of the child's two output streams.
 
 ## Limits
 
+The separate [child handle comparison](../history_launch/README.md)
+tested two known objects with an ordinary Windows identity. The deployed
+caller and worker boundary remains unverified.
+
 The cold program deliberately has no allowed operation. It cannot qualify
 availability. The separate live setup assumes a fresh synthetic directory.
 It does not authorize recreating an old event. The historical reader is

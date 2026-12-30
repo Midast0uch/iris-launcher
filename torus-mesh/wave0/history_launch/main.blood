@@ -1,0 +1,128 @@
+namespace history_launch
+
+// Windows x64 lab. Only fixed disposable objects and executables.
+@repr(C)
+struct Child { process: u64, thread: u64, pid: u32, tid: u32 }
+@repr(C)
+struct Security { size: u32, descriptor: u64, inherit: i32 }
+
+extern service Win {
+    fn image(module: u64,@ptr mut path: [u16],n: u32) -> u32 = "GetModuleFileNameW"
+    fn file(@ptr path: [u16],access: u32,share: u32,sa: Security,mode: u32,flags: u32,template: u64) -> u64 = "CreateFileW"
+    fn identify(h: u64,@ptr mut data: [u32]) -> i32 = "GetFileInformationByHandle"
+    fn close(h: u64) -> i32 = "CloseHandle"
+    fn error() -> u32 = "GetLastError"
+    fn alloc(flags: u32,size: u64) -> u64 = "LocalAlloc"
+    fn free(p: u64) -> u64 = "LocalFree"
+    fn init(p: u64,n: u32,flags: u32,mut size: u64) -> i32 = "InitializeProcThreadAttributeList"
+    fn update(p: u64,flags: u32,kind: u64,@ptr handles: [u64],size: u64,old: u64,ret: u64) -> i32 = "UpdateProcThreadAttribute"
+    fn destroy(p: u64) = "DeleteProcThreadAttributeList"
+    fn start(@ptr exe: [u16],@ptr mut cmd: [u16],sa: u64,ta: u64,inherit: i32,flags: u32,@ptr env: [u16],@ptr cwd: [u16],@ptr info: [u64],mut proc: Child) -> i32 = "CreateProcessW"
+    fn wait(h: u64,ms: u32) -> u32 = "WaitForSingleObject"
+    fn stop(h: u64,status: u32) -> i32 = "TerminateProcess"
+    fn code(h: u64,mut status: u32) -> i32 = "GetExitCodeProcess"
+}
+
+fn fixture(root: str,name: str,output: bool,dir: bool) -> u64 needs { Win } {
+    let sa = Security { size: 24, descriptor: 0, inherit: 1 }
+    let path = std.sys.utf8_to_utf16_nul("$root\\$name")
+    let h = Win.file(path.view_of(),if output { 1073741824 } else { 2147483648 },1,sa,
+        if output { 1 } else { 3 },if dir { 0x02200000 } else { 0x00200080 },0)
+    if h == 18446744073709551615 { return 0 }
+    h
+}
+
+// Require volume, file index and kind. Only ERROR_INVALID_HANDLE counts
+// as absent. Reuse of a handle number for a different object is inconclusive.
+fn identity(h: u64,dir: bool) -> str needs { Win } {
+    let data = [0u32;13]
+    if Win.identify(h,mut data[0..13]) == 0 {
+        return if Win.error() == 6 { "absent" } else { "" }
+    }
+    if ((data[0] & 16) != 0) != dir || (data[0] & 1024) != 0 { return "" }
+    "${data[7]}-${data[11]}-${data[12]}"
+}
+
+fn launch(root: str,op: str,h: [u64]) -> u8 needs { Win,std.sys.Host } {
+    let file_id = identity(h[3],false)
+    let dir_id = identity(h[4],true)
+    if file_id.len == 0 || dir_id.len == 0 || file_id == "absent" || dir_id == "absent" { return 60 }
+    let size = 0u64
+    let _ = Win.init(0,1,0,mut size)
+    if size == 0 || size > 65536 { return 61 }
+    let list = Win.alloc(64,size)
+    if list == 0 { return 62 }
+    defer { let _ = Win.free(list) }
+    if Win.init(list,1,0,mut size) == 0 { return 63 }
+    defer Win.destroy(list)
+    let count = if op == "both" { 5u64 } else if op == "file" || op == "directory" { 4u64 } else { 3u64 }
+    let allowed = [h[0],h[1],h[2],if op == "directory" { h[4] } else { h[3] },h[4]]
+    if Win.update(list,0,0x20002,allowed[0..count],count*8,0,0) == 0 { return 64 }
+    let info = [0u64;14]
+    info[0] = 112
+    info[7] = 0x10000000000u64
+    info[10] = h[0]
+    info[11] = h[1]
+    info[12] = h[2]
+    info[13] = list
+    let caller = op == "caller"
+    let image = if caller { "$root\\lab.exe" } else { "$root\\launch.exe" }
+    let tail = if caller { "read" } else { "check ${h[3]} $file_id ${h[4]} $dir_id" }
+    let exe = std.sys.utf8_to_utf16_nul(image)
+    let cmd = std.sys.utf8_to_utf16_nul("\"$image\" $tail")
+    let cwd = std.sys.utf8_to_utf16_nul(root)
+    let vars: Vec<str> = []
+    if std.sys.Env.var("SystemRoot") is .Some(value) { vars.push("SystemRoot=$value") }
+    let env = std.sys.win_build_env_block(vars)
+    let child = Child { process: 0, thread: 0, pid: 0, tid: 0 }
+    let args = cmd.slice_mut(0,cmd.len())
+    if Win.start(exe.view_of(),mut args,0,0,1,0x08080400,env.view_of(),cwd.view_of(),info[0..14],mut child) == 0 { return 65 }
+    defer { let _ = Win.close(child.process); let _ = Win.close(child.thread) }
+    if Win.wait(child.process,10000) != 0 {
+        // Only the child created above. Never reopen by name or PID.
+        let _ = Win.stop(child.process,68)
+        if Win.wait(child.process,2000) != 0 { return 69 }
+        return 66
+    }
+    let code = 0u32
+    if Win.code(child.process,mut code) == 0 || code > 43 { return 67 }
+    code.to_u8()
+}
+
+fn run(op: str) -> u8 needs { Win,std.sys.Host } {
+    let path = [0u16;512]
+    let n = Win.image(0,mut path[0..512],512)
+    if n == 0 || n >= 512 { return 50 }
+    let image = std.sys.utf16_slice_to_utf8(path[0..n.to_u64()]) catch { std.sys.Utf16Invalid { .. } => return 50 }
+    if !image.starts_with("D:\\IRIS\\Torus-W0\\w312\\ct54history\\") || !image.ends_with("\\hk-permission\\launch.exe") { return 50 }
+    let root = (try std.text.strip_suffix(image,"\\launch.exe")).ok() ?? ""
+    if root.len == 0 { return 50 }
+    let h = [0u64;5]
+    h[0] = fixture(root,"input",false,false)
+    h[1] = fixture(root,"child.out",true,false)
+    h[2] = fixture(root,"child.err",true,false)
+    h[3] = fixture(root,"marker",false,false)
+    h[4] = fixture(root,"container",false,true)
+    defer { for i in 0..5 { if h[i] != 0 { let _ = Win.close(h[i]) } } }
+    for handle in h { if handle == 0 { return 51 } }
+    launch(root,op,h[0..5])
+}
+
+pub fn main() -> u8 {
+    provide { Win,std.sys.Host } {
+        let a = std.os.args()
+        if a.len() == 5 && a[0] == "check" {
+            let file = identity(a[1].parse_u64() ?? 0,false)
+            let dir = identity(a[3].parse_u64() ?? 0,true)
+            if file.len == 0 || dir.len == 0 || (file != "absent" && file != a[2]) ||
+                (dir != "absent" && dir != a[4]) { return 52 }
+            let result = if file == "absent" { 40u8 } else { 41u8 }
+            if dir == "absent" { return result }
+            return result+2
+        }
+        if a.len() != 1 { return 2 }
+        let op = a[0]
+        if op != "none" && op != "file" && op != "directory" && op != "both" && op != "caller" { return 2 }
+        run(op)
+    }
+}

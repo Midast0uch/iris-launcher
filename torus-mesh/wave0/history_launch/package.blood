@@ -1,0 +1,9 @@
+Package {
+    name: "history_launch"
+    version: "0.1.0"
+    entry: "history_launch.main"
+    ffi: Ffi {
+        symbols: ["GetModuleFileNameW","CreateFileW","GetFileInformationByHandle","CloseHandle","GetLastError","LocalAlloc","LocalFree","InitializeProcThreadAttributeList","UpdateProcThreadAttribute","DeleteProcThreadAttributeList","CreateProcessW","WaitForSingleObject","TerminateProcess","GetExitCodeProcess"]
+        windows: Link { libs: ["kernel32"] }
+    }
+}
