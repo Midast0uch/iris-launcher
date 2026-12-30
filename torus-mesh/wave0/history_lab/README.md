@@ -1,0 +1,90 @@
+# Windows history permission at reply time
+
+HEKAU v3.13 · Wave 0 · T0.2.7b · CT-54 D104 AC66 subset · Recovery held
+
+Restoring an earlier permission file made the historical reader reveal
+the answer again. The new isolated caller cannot retrieve either answer.
+The positive control can answer once while the original reader is alive.
+Neither establishes independent freshness after both machines rewind.
+
+## Three distinct programs
+
+Use separate empty build directories on D: with Blood 0.0.21 (8cbab21a).
+Run `blood check --all-errors` and `blood build -o lab.exe` in each.
+The initial combined build failed service wiring because two functions
+provided Host. Each standalone build has one entry and one Host provider.
+
+1. **Cold caller**. Use only [main.blood](../history_hold/main.blood)
+   and [package.blood](../history_hold/package.blood) from history_hold.
+   Entry `history_hold.main` accepts no authority. It returns the same
+   refusal without dispatching on arguments. It contains no application
+   storage, counters, provisioning or live test functions.
+2. **Historical reader**. Use the [original recipe](../acceptance_order/README.md#reproduction)
+   with the now separate entry. Joining the body with that entry, omitting
+   the second namespace, reproduced the original source byte for byte.
+3. **Live control**. Use [main.blood](main.blood) and [package.blood](package.blood)
+   here, the acceptance_order body as order.blood, authorization_lab/main.blood
+   as local.blood and physical_destination/format.blood as format.blood.
+   Omit both other entries. The historical and live programs each use
+   `physical_destination.main`. Keep both outside the caller package.
+
+| SHA-256 | Artifact |
+| --- | --- |
+| `3B75EB8397B055AB52DF2A83523B6B7107A7361F80BAE48647F378F0485C7A1A` | Cold source |
+| `C953944D10804D81F9106B3E46961DDB4553C4A8900042A33C0A332A24907A59` | Cold package manifest |
+| `7A00AA35CC6794A9F9723FDEB62BE61AB685A210B11E5C40643725C9E4BFE626` | Cold executable |
+| `D875FE3BEC622D623E752B3D5E8AB508A5D4CC736B99005B457697CD8A546E36` | Historical executable |
+| `12A79F69AE9A57CC49263919FF0D4B2BFF8B597D9764EFCD7843BC956FCE0D3E` | Live executable |
+
+## Observations
+
+Use the six original synthetic client inputs in state in a fresh
+hk-permission directory. Stage one executable per case. Compare the
+actual exit, stdout, stderr and fixture hashes outside the process.
+
+- Historical reader, eight launches. For both recorded and absent
+  orders, read returned 0, hide returned 18 and read then returned 33.
+  Independent earlier copies disclosed the original answer again with
+  exit 0. Both original and rebuilt historical readers showed this.
+- Cold caller, 84 launches. For each event state use allowed, withdrawn
+  and restored copies. Repeat read twice, paused, send twice, retry,
+  fresh-present, fresh-absent, hide, stop-veto, go, seed, lookup and count.
+  Every exit was 33, stdout was empty and all stderr hashes matched.
+  All file names and contents matched after each launch.
+- Live control, 38 launches including barriers, withdrawals and retries.
+  Start with no owner-order directory. Run fresh-present or fresh-absent.
+  Only present appends one acceptance during setup. Wait for READY with
+  the reader alive. Apply the change below and release with go. Verify
+  the exact final order against the original single-acceptance or empty
+  reference. Repeat the setup request and read against that directory.
+  Both returned 33 in every case with unchanged files.
+
+| Change while paused | Withdrawal exit | Present reply | Absent reply |
+| --- | --- | --- | --- |
+| None | No request | 0, recorded | 0, absent |
+| hide | 18 | 33, empty | 33, empty |
+| stop-veto before writing | 89 | 33, empty | 33, empty |
+| hide then restore only the earlier visibility file | 18 | 33, empty | 33, empty |
+
+The live program holds the original exclusive order handle from creation
+through output. It [rewinds the handle](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-setfilepointerex)
+to recognize the order again. Withdrawal locks visibility before signaling
+the [manual-reset event](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-createeventw)
+and appending the denial. Final release holds visibility and access while
+checking the signal and emitting a reply. The event can veto only. Its name
+uses the exact disposable directory spelling and the trial limits that path
+to 110 bytes. A stopped writer gives no confirmation of durable withdrawal.
+
+All 650 indexed files rehashed. This includes prior controls and build
+inputs. No production operation, persona key or Vault participated.
+
+## Limits
+
+The cold program deliberately has no allowed operation. It cannot qualify
+availability. The separate live setup assumes a fresh synthetic directory.
+It does not authorize recreating an old event. The historical reader is
+still executable separately. No deployment or service isolation follows
+from package separation. File and directory denial, inherited handles,
+observed file access, timing, UI, logs and notifications need separate
+evidence. No second event, fresh grant, independent owner checkpoint or
+cross-device restore was tested here. CT-54 remains open.

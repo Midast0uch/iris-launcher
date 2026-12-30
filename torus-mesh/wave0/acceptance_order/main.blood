@@ -112,30 +112,3 @@ fn ordered(keeper: str,client: str,op: str) -> u8 needs { Lab,std.sys.Host } {
     if Lab.close(h) == 0 { return 28 }
     rc
 }
-
-pub fn main() -> u8 {
-    provide { Lab,std.sys.Host } {
-        std.sys.Stdio.eprintln("Recovery HELD. Synthetic order only.")
-        let root = root_dir()
-        let args = std.os.args()
-        if root.len == 0 || args.len() != 1 { return 2 }
-        let op = args[0]
-        let keeper = "$root\\owner-order"
-        let client = "$root\\state"
-        if op == "seed" { return new_order(keeper) }
-        if op == "go" {
-            if !matches(client,"ready","READY") || !put(client,"go","GO") { return 35 }
-            return 17
-        }
-        if op == "paused" {
-            let prior = ordered(keeper,client,"lookup")
-            if prior != 40 && prior != 41 { return 33 }
-            if !pause_at(client) { return 33 }
-            return ordered(keeper,client,"read")
-        }
-        if op != "read" && op != "hide" && op != "send" && op != "locked" &&
-            op != "revoke" && op != "regrant" && op != "stop-claim" &&
-            op != "stop-accept" { return 2 }
-        ordered(keeper,client,op)
-    }
-}

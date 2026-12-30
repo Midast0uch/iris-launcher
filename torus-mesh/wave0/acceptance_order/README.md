@@ -69,10 +69,13 @@ other users, network metadata or notifications follows from the lab.
 
 ## Reproduction
 
-Use Blood 0.0.21 on Windows x64. Stage [main.blood](main.blood) and
+Use Blood 0.0.21 on Windows x64. Stage [main.blood](main.blood),
+[entry.blood](entry.blood) and
 [package.blood](package.blood) with the unchanged
 [local evaluator](../authorization_lab/main.blood) as local.blood and
-[format.blood](../physical_destination/format.blood). Omit entry.blood.
+[format.blood](../physical_destination/format.blood). Omit the authorization
+lab's entry. The original main source in the hash table below combined
+the order functions and the historical entry in one file.
 Verify source hashes against Home. Run `blood check --all-errors` and
 `blood build -o lab.exe` on D:. The first layout used an unsupported
 output method. Build 2 uses the checked byte writer.

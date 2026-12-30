@@ -1,0 +1,9 @@
+Package {
+    name: "physical_destination"
+    version: "0.6.0"
+    entry: "physical_destination.main"
+    ffi: Ffi {
+        symbols: ["GetModuleFileNameW","CreateDirectoryW","CreateFileW","ReadFile","WriteFile","FlushFileBuffers","CloseHandle","GetTickCount64","Sleep","GetLastError","GetCurrentProcess","TerminateProcess","SetFilePointerEx","CreateEventW","OpenEventW","SetEvent","WaitForSingleObject"]
+        windows: Link { libs: ["kernel32"] }
+    }
+}

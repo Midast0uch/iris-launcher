@@ -1,0 +1,93 @@
+namespace physical_destination
+
+// D104. One disposable reader. The event can withdraw an existing
+// permission but cannot create one. No command opens a saved order.
+extern service History {
+    fn rewind(file: u64,distance: i64,position: u64,origin: u32) -> i32 = "SetFilePointerEx"
+    fn create(attributes: u64,manual: i32,initial: i32,@ptr name: [u16]) -> u64 = "CreateEventW"
+    fn open(rights: u32,inherit: i32,@ptr name: [u16]) -> u64 = "OpenEventW"
+    fn signal(h: u64) -> i32 = "SetEvent"
+    fn wait(h: u64,ms: u32) -> u32 = "WaitForSingleObject"
+}
+
+fn recognize(order: u64) -> u8 needs { Lab,History } {
+    if History.rewind(order,0,0,0) == 0 { return 0 }
+    classify_order(read_all(order))
+}
+
+fn withdraw_history(keeper: str,name: str,interrupt: bool) -> u8 needs { Lab,History,std.sys.Host } {
+    let visible = acquire(keeper,"visibility",false,true)
+    if visible == 0 { return 36 }
+    defer { let _ = Lab.close(visible) }
+    let wide = std.sys.utf8_to_utf16_nul(name)
+    let veto = History.open(2,0,wide.view_of())
+    if veto == 0 { return 41 }
+    defer { let _ = Lab.close(veto) }
+    if History.signal(veto) == 0 { return 41 }
+    if interrupt { return stop(89) }
+    if read_all(visible) != "history1" || !save(visible,"|hidden2") { return 41 }
+    18
+}
+
+// The order handle was acquired with CREATE_NEW. Keep all three
+// exclusive handles until the only output has been written.
+fn disclose(order: u64,veto: u64,keeper: str,client: str) -> u8 needs { Lab,History,std.sys.Host } {
+    let visible = acquire(keeper,"visibility",false,false)
+    if visible == 0 { return 33 }
+    defer { let _ = Lab.close(visible) }
+    let access = acquire(client,"access",false,false)
+    if access == 0 { return 33 }
+    defer { let _ = Lab.close(access) }
+    if read_all(visible) != "history1" || read_all(access) != "unlocked" ||
+        History.wait(veto,0) != 258 { return 33 }
+    let state = recognize(order)
+    if state != 1 && state != 3 { return 33 }
+    let reply = if recorded(state) { "recorded" } else { "absent" }
+    let ok = try { std.sys.Stdio.write_out(reply)?; true }
+        catch { std.sys.IoError { .. } => false }
+    if ok { 0u8 } else { 29u8 }
+}
+
+fn fresh_observation(keeper: str,client: str,name: str,present: bool) -> u8 needs { Lab,History,std.sys.Host } {
+    let path = std.sys.utf8_to_utf16_nul(keeper)
+    if Lab.create_dir(path.view_of(),0) == 0 { return 33 }
+    let order = acquire(keeper,"order",true,true)
+    if order == 0 { return 33 }
+    defer { let _ = Lab.close(order) }
+    let wide = std.sys.utf8_to_utf16_nul(name)
+    let veto = History.create(0,1,0,wide.view_of())
+    if veto == 0 { return 33 }
+    let existing = Lab.error() == 183
+    defer { let _ = Lab.close(veto) }
+    if existing || !save(order,first_grant()) || !put(keeper,"visibility","history1") { return 33 }
+    if present && act(order,1,keeper,client,"send") != 16 { return 33 }
+    // Throw away the preliminary answer and read the original handle
+    // again under the release locks. READY and GO serve only as barriers.
+    let prior = recognize(order)
+    if (prior != 1 && prior != 3) || !pause_at(client) { return 33 }
+    disclose(order,veto,keeper,client)
+}
+
+pub fn main() -> u8 {
+    provide { Lab,History,std.sys.Host } {
+        std.sys.Stdio.eprintln("Recovery HELD. Synthetic order only.")
+        let args = std.os.args()
+        if args.len() != 1 { return 2 }
+        let op = args[0]
+        // A cold caller has no live history permission or send grant.
+        if op != "fresh-present" && op != "fresh-absent" && op != "hide" &&
+            op != "stop-veto" && op != "go" { return 33 }
+        let root = root_dir()
+        if root.len == 0 || root.len > 110 { return 33 }
+        let keeper = "$root\\owner-order"
+        let client = "$root\\state"
+        if op == "go" {
+            if !matches(client,"ready","READY") || !put(client,"go","GO") { return 35 }
+            return 17
+        }
+        let name: str = "Local\\HEKAU.W0.History."
+        std.enc.push_hex(mut name,root,root.len)
+        if op == "hide" || op == "stop-veto" { return withdraw_history(keeper,name,op == "stop-veto") }
+        fresh_observation(keeper,client,name,op == "fresh-present")
+    }
+}

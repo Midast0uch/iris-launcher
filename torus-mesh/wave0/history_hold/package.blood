@@ -1,0 +1,5 @@
+Package {
+    name: "history_hold"
+    version: "0.1.0"
+    entry: "history_hold.main"
+}
