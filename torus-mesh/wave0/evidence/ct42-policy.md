@@ -79,6 +79,36 @@ All 387 indexed files in the private comparison rehashed. The final
 worker SHA-256 was `C7FE77EA2FD706F95A5B33830586D0DD8D9E4A65A319BA36A3AE0BDC519D5ED1`.
 The launcher SHA-256 was `4FCD5422C01B798779252860CEB7421A3998621FA210177D094E14EE13EAEA56`.
 
+## Expected call order from the Windows artifact
+
+Static review at `f1ce975` explains why a pending sender can make more
+calls than a settled peer. The previous run measured distinct methods
+only. The following predictions are **not observed callback counts**.
+
+Checked SHA-256 of `mls-jvm.jar` before and after inspection,
+`D67853E9140FC7C85AADF7EFBAA496770525B5F9215E771603DCBD43006A4B79`.
+Use JDK 21.0.10 `javap -p -c` on
+`com.vitorpamplona.mls.group.MlsGroup$Companion` from that artifact.
+No provider execution is needed for this inspection.
+
+* In `secretTreeFor`, offsets 7 and 13 call
+  `getMaxForwardRatchetDistance` then `getOutOfOrderTolerance`.
+* In `restore$mls`, offset 66 calls that helper. Offsets 401 and 405
+  check for a pending commit. If present, offsets 434 and 438 retrieve
+  its after-state and restore it recursively using the same policy.
+  See also `MlsGroup.kt` lines 3261, 4151 and 4179–4181 in the
+  [pinned source](recovery-v3.10.md#L14).
+
+| Expected input at this revision | Expected sequence per successful restore |
+| --- | --- |
+| [Quarantine trial](../mls-kmp-170/worker/quarantine.blood#L148) and [journal sender](../mls-kmp-170/worker/journal.blood#L171) with one pending commit and a settled after-state | Two consecutive pairs |
+| [Peer and final decision](../mls-kmp-170/worker/journal.blood#L178), [intended and responding peers](../mls-kmp-170/worker/journal.blood#L233), [restart participants](../mls-kmp-170/worker/restart.blood#L42) and [their saved rounds](../mls-kmp-170/worker/restart.blood#L105) | One pair each |
+
+Use the fixture's independently expected role for each comparison.
+Two consecutive pairs on a settled peer would be unexpected even though
+the old set would match. Separate policy probes from the restore window
+and check each restore before another participant reuses the proxy.
+
 ## Open work
 
 The trace shows the distinct requests at restore time only. It cannot
