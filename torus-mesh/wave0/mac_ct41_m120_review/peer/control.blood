@@ -1,0 +1,101 @@
+namespace kmpstage
+
+// CT-42 synthetic inputs, no Vault or account access.
+struct TrialAuthority {
+    device: u64, revision: u64, expiry: u64, unlocked: bool,
+    current: bool, member: bool, may_send: bool, revoked: bool
+}
+
+fn current_grant(a: TrialAuthority,now: u64,revision: u64,device: u64) -> bool {
+    a.unlocked && a.current && !a.revoked && a.member && a.may_send &&
+        a.device == device && a.revision == revision && now < a.expiry
+}
+
+fn may_start(a: TrialAuthority,now: u64,revision: u64,device: u64,unsent: bool) -> bool {
+    unsent && current_grant(a,now,revision,device)
+}
+
+fn policy_cases() -> bool {
+    let a = TrialAuthority { device: 12, revision: 7, expiry: 200, unlocked: false,
+        current: true, member: true, may_send: true, revoked: false }
+    if may_start(a,100,7,12,true) { return false }
+    a.unlocked = true
+    if !may_start(a,100,7,12,true) { return false }
+    if may_start(a,200,7,12,true) || may_start(a,100,6,12,true) || may_start(a,100,7,11,true) { return false }
+    if may_start(a,100,7,12,false) { return false }
+    a.current = false
+    if may_start(a,100,7,12,true) { return false }
+    a.current = true
+    a.may_send = false
+    if may_start(a,100,7,12,true) { return false }
+    a.may_send = true
+    a.member = false
+    if may_start(a,100,7,12,true) { return false }
+    a.member = true
+    a.revoked = true
+    !may_start(a,100,7,12,true)
+}
+
+fn trial_digest(e: u64,b: u64,array: u64) -> u64 needs { Java,std.Unsafe } {
+    let name = Java.text(table(e,167),e,cstr(b,"SHA-256"))
+    if failed(e) || name == 0 { return 0 }
+    let owner = "java/security/MessageDigest"
+    let d = invoke(e,b,0,owner,"getInstance","(Ljava/lang/String;)Ljava/security/MessageDigest;",[name])
+    if d == 0 { return 0 }
+    invoke(e,b,d,owner,"digest","([B)[B",[array])
+}
+
+// A one-operation, create-only marker means a handoff is possible, even
+// after a timeout. Bind the exact sealed fixture contents and outgoing bytes.
+// No missing or incomplete file can authorize a retry.
+fn handoff_marker(e: u64,b: u64,p: u64,encoded: u64,msg: u64,creating: bool) -> u8 needs { Native,Java,std.Unsafe,std.sys.Host } {
+    let state_hash = trial_digest(e,b,encoded)
+    let frame_hash = trial_digest(e,b,msg)
+    if state_hash == 0 || frame_hash == 0 { return 110 }
+    let record = Java.array(table(e,176),e,64)
+    if failed(e) || record == 0 { return 111 }
+    write(p+256,3942)
+    write(p+264,12)
+    write(p+272,7)
+    write(p+280,1)
+    Java.byte_region(table(e,200),e,state_hash,0,32,p+288)
+    if failed(e) { return 112 }
+    Java.byte_region(table(e,208),e,record,0,64,p+256)
+    if failed(e) { return 113 }
+    let path = std.sys.utf8_to_utf16_nul("D:/IRIS/Torus-W0/mls-kmp-170/state/handoff39.bin")
+    let file = Native.file(path.view_of(),if creating { 1073741824 } else { 2147483648 },0,0,if creating { 1 } else { 3 },128,0)
+    if file == 18446744073709551615 { return 114 }
+    defer { let _ = Native.close(file) }
+    write(p+16,0)
+    write(p+24,0)
+    if creating { return seal_pair(e,file,p,record,frame_hash) }
+    let status = unpack(e,file,p)
+    if status != 0 { return status }
+    if !receipt_equal(e,b,record,read(p+32)) || !receipt_equal(e,b,frame_hash,read(p+40)) { return 115 }
+    0
+}
+
+// A local echo is never a receipt. Only the negative control feeds
+// an exact echo back to the disposable provider.
+fn recovery_control(e: u64,b: u64,mode: str,group: u64,pending: u64,epoch: u64,encoded: u64,actual: u64,incoming: u64,equal: u64,p: u64) -> u8 needs { Native,Java,std.Unsafe,std.sys.Host } {
+    if mode == "kmpecho" {
+        let response = invoke(e,b,group,"com/vitorpamplona/mls/group/MlsGroup","processMessage","([B)Lcom/vitorpamplona/mls/group/ProcessedMessage;",[incoming])
+        if response == 0 || !matches_state(e,group,pending,epoch,0,1) { return 121 }
+        return 0
+    }
+    if !policy_cases() { return 122 }
+    if mode == "kmpintent" || mode == "kmphold" {
+        let status = handoff_marker(e,b,p,encoded,actual,mode == "kmpintent")
+        if status != 0 { return status }
+    } else if mode != "kmpguard" { return 123 }
+    let arrays = lookup(e,b,"java/util/Arrays")
+    if arrays == 0 { return 124 }
+    for i in 0..2 {
+        write(b+1024,actual)
+        write(b+1032,incoming)
+        let echo = Java.boolean(table(e,119),e,arrays,equal,b+1024)
+        if failed(e) || echo != 1 { return 125 }
+        if !matches_state(e,group,pending,epoch,1,0) { return 126 }
+    }
+    0
+}

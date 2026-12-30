@@ -1,0 +1,48 @@
+namespace kmpstage
+
+// CT-36 private source control. All handles belong to the existing
+// worker's local JNI frame. No transmission, storage or logging.
+priv fn reference_surface(e: u64,b: u64) -> bool needs { Java,std.Unsafe } {
+    let package_class = "com/vitorpamplona/mls/messages/MlsKeyPackage"
+    let bundle_class = "com/vitorpamplona/mls/messages/KeyPackageBundle"
+    let jar = "file:/D:/IRIS/Torus-W0/mls-kmp-170/lib/mls-jvm.jar"
+    if !loaded_from(e,b,package_class,jar) || !loaded_from(e,b,bundle_class,jar) { return false }
+    let kp = lookup(e,b,package_class)
+    let bundle = lookup(e,b,bundle_class)
+    kp != 0 && bundle != 0 &&
+        method(e,b,bundle,"getKeyPackage","()Lcom/vitorpamplona/mls/messages/MlsKeyPackage;",false) != 0 &&
+        method(e,b,kp,"getVersion","()I",false) != 0 &&
+        method(e,b,kp,"getCipherSuite","()I",false) != 0 &&
+        method(e,b,kp,"isLastResort","()Z",false) != 0 &&
+        method(e,b,kp,"reference","()[B",false) != 0 &&
+        method(e,b,kp,"toTlsBytes","()[B",false) != 0
+}
+
+// This comparison covers only the ordinary version-one, suite-one
+// fixture. No custom reference computation and no fallback on error.
+priv fn ordinary_reference(e: u64,b: u64,kp: u64) -> u64 needs { Java,std.Unsafe } {
+    let name = "com/vitorpamplona/mls/messages/MlsKeyPackage"
+    if kp == 0 || welcome_int(e,b,kp,name,"getVersion") != 1 ||
+        welcome_int(e,b,kp,name,"getCipherSuite") != 1 { return 0 }
+    let marker = method(e,b,lookup(e,b,name),"isLastResort","()Z",false)
+    if marker == 0 { return 0 }
+    let reusable = Java.boolean(table(e,39),e,kp,marker,0)
+    if failed(e) || reusable != 0 { return 0 }
+    let value = invoke(e,b,kp,name,"reference","()[B",[0u64])
+    if value == 0 { return 0 }
+    let size = Java.length(table(e,171),e,value)
+    if failed(e) || size != 32 { return 0 }
+    value
+}
+
+// Compare the actual bundle immediately before the staging boundary.
+// A match is identity evidence only. No package use is authorized.
+priv fn same_invitation(e: u64,b: u64,bundle: u64,expected_ref: u64,encoded: u64) -> bool needs { Java,std.Unsafe } {
+    if bundle == 0 || expected_ref == 0 || encoded == 0 { return false }
+    let kp = invoke(e,b,bundle,"com/vitorpamplona/mls/messages/KeyPackageBundle","getKeyPackage",
+        "()Lcom/vitorpamplona/mls/messages/MlsKeyPackage;",[0u64])
+    let current = ordinary_reference(e,b,kp)
+    if current == 0 || !receipt_equal(e,b,current,expected_ref) { return false }
+    let actual = invoke(e,b,kp,"com/vitorpamplona/mls/messages/MlsKeyPackage","toTlsBytes","()[B",[0u64])
+    actual != 0 && receipt_equal(e,b,actual,encoded)
+}

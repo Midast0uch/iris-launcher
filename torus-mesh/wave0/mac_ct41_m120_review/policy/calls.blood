@@ -1,0 +1,253 @@
+namespace kmpstage
+
+// Fixed byte labels only. Never create a group, key, bundle or durable item.
+fn label_bytes(e: u64,b: u64,last: u8) -> u64 needs { Java,std.Unsafe } {
+    let a = Java.array(table(e,176),e,3)
+    if failed(e) || a == 0 { return 0 }
+    put(b+1200,71)
+    put(b+1201,0)
+    put(b+1202,last)
+    Java.byte_region(table(e,208),e,a,0,3,b+1200)
+    if failed(e) { return 0 }
+    a
+}
+fn close_gate(e: u64,b: u64,g: TrialGate,expect_done: bool) -> bool needs { Java,std.Unsafe } {
+    let old = invoke(e,b,g.state,"java/util/concurrent/atomic/AtomicReference","getAndSet","(Ljava/lang/Object;)Ljava/lang/Object;",[g.dead])
+    if old == 0 { return false }
+    let matched = Java.instance(table(e,24),e,old,if expect_done { g.done } else { g.dead })
+    !failed(e) && matched == 1
+}
+fn call_gate(e: u64,b: u64,g: TrialGate,id: u64,cred: u64,key: u64,allow: bool) -> bool needs { Java,std.Unsafe } {
+    write(b+1024,cred)
+    write(b+1032,key)
+    Java.action(table(e,63),e,g.proxy,id,b+1024)
+    if allow { return !failed(e) }
+    denied_by(e,g.denial)
+}
+fn malformed(e: u64,b: u64,g: TrialGate,iface: u64,mode: u64,cred: u64,key: u64) -> bool needs { Java,std.Unsafe } {
+    // Only the untyped handler receives mismatched method metadata.
+    let expected = if mode == 17 {
+        public_method(e,b,iface,"validateCredentialSuccession","(Lcom/vitorpamplona/mls/tree/Credential;Lcom/vitorpamplona/mls/tree/Credential;)V")
+    } else {
+        public_method(e,b,iface,"validateCredential","(Lcom/vitorpamplona/mls/tree/Credential;[B)V")
+    }
+    let owner = lookup(e,b,"java/lang/reflect/InvocationHandler")
+    let id = method(e,b,owner,"invoke","(Ljava/lang/Object;Ljava/lang/reflect/Method;[Ljava/lang/Object;)Ljava/lang/Object;",false)
+    let obj = lookup(e,b,"java/lang/Object")
+    if expected == 0 || id == 0 || obj == 0 { return false }
+    let args = Java.object_array(table(e,172),e,if mode == 7 { 1 } else if mode == 8 { 3 } else { 2 },obj,0)
+    if failed(e) || args == 0 { return false }
+    if mode >= 10 {
+        Java.set_item(table(e,174),e,args,0,if mode == 11 { key } else { cred })
+        if failed(e) { return false }
+        Java.set_item(table(e,174),e,args,1,if mode == 12 { cred } else { key })
+        if failed(e) { return false }
+    }
+    write(b+1024,if mode == 10 { obj } else { g.proxy })
+    write(b+1032,expected)
+    write(b+1040,if mode == 6 { 0u64 } else { args })
+    let result = Java.object(table(e,36),e,g.handler,id,b+1024)
+    denied_by(e,g.denial) && result == 0
+}
+fn change_source(e: u64,b: u64,source: u64) -> bool needs { Java,std.Unsafe } {
+    put(b+1200,3)
+    Java.byte_region(table(e,208),e,source,2,1,b+1200)
+    if failed(e) { return false }
+    exact_state(e,b,source,label_bytes(e,b,3))
+}
+fn exercise_gate(e: u64,b: u64,mode: u64) -> bool needs { Java,std.Unsafe } {
+    let iface = lookup(e,b,"com/vitorpamplona/mls/group/MlsGroupPolicy")
+    let id = method(e,b,iface,"validateCredential","(Lcom/vitorpamplona/mls/tree/Credential;[B)V",false)
+    let other = method(e,b,iface,"getMaxMessageSize","()I",false)
+    if id == 0 || other == 0 { return false }
+    let identity = label_bytes(e,b,1)
+    let key = label_bytes(e,b,2)
+    if identity == 0 || key == 0 { return false }
+    let g = TrialGate { state: 0, done: 0, dead: 0, denial: 0, handler: 0, proxy: 0, entries: 0 }
+    if !assemble(e,b,identity,key,mut g) { return false }
+    defer { let _ = close_gate(e,b,g,false) }
+    let name = "com/vitorpamplona/mls/tree/Credential\x24Basic"
+    let bytes = label_bytes(e,b,1)
+    let offered = label_bytes(e,b,2)
+    if bytes == 0 || offered == 0 { return false }
+    let cred = invoke(e,b,0,name,"<init>","([B)V",[bytes])
+    if cred == 0 { return false }
+    // Change the original inputs after binding, never the gate's private copies.
+    if mode == 15 && !change_source(e,b,identity) { return false }
+    if mode == 16 && !change_source(e,b,key) { return false }
+    let accept_first = mode == 0 || mode == 9 || mode == 15 || mode == 16
+    if entry_count(e,b,g) != 0 { return false }
+    let first = if accept_first {
+        call_gate(e,b,g,id,cred,offered,true)
+    } else if mode == 1 {
+        let changed = label_bytes(e,b,3)
+        if changed == 0 { return false }
+        let wrong = invoke(e,b,0,name,"<init>","([B)V",[changed])
+        wrong != 0 && call_gate(e,b,g,id,wrong,offered,false)
+    } else if mode == 2 {
+        let wrong = label_bytes(e,b,3)
+        wrong != 0 && call_gate(e,b,g,id,cred,wrong,false)
+    } else if mode == 3 {
+        let _ = Java.int_value(table(e,51),e,g.proxy,other,0)
+        denied_by(e,g.denial)
+    } else if mode == 4 {
+        call_gate(e,b,g,id,0,offered,false)
+    } else if mode == 5 {
+        call_gate(e,b,g,id,cred,0,false)
+    } else if mode == 13 {
+        let second = policy_proxy(e,b,iface,g.handler)
+        if second == 0 { return false }
+        let alias = Java.instance(table(e,24),e,g.proxy,second)
+        if failed(e) || alias != 0 { return false }
+        write(b+1024,cred)
+        write(b+1032,offered)
+        Java.action(table(e,63),e,second,id,b+1024)
+        denied_by(e,g.denial)
+    } else if mode == 14 {
+        let succession = method(e,b,iface,"validateCredentialSuccession","(Lcom/vitorpamplona/mls/tree/Credential;Lcom/vitorpamplona/mls/tree/Credential;)V",false)
+        if succession == 0 { return false }
+        write(b+1024,cred)
+        write(b+1032,cred)
+        Java.action(table(e,63),e,g.proxy,succession,b+1024)
+        denied_by(e,g.denial)
+    } else {
+        malformed(e,b,g,iface,mode,cred,offered)
+    }
+    if !first || entry_count(e,b,g) != 1 { return false }
+    // Observe before any retry can mask an incorrect transition.
+    let seen = invoke(e,b,g.state,"java/util/concurrent/atomic/AtomicReference","get","()Ljava/lang/Object;",[0u64])
+    if seen == 0 { return false }
+    let same = Java.instance(table(e,24),e,seen,if accept_first { g.done } else { g.dead })
+    if failed(e) || same != 1 { return false }
+    // A second valid call must fail after either an earlier failure or a success.
+    if mode != 0 && !call_gate(e,b,g,id,cred,offered,false) { return false }
+    let attempts = if mode == 0 { 1i32 } else { 2i32 }
+    if entry_count(e,b,g) != attempts || !close_gate(e,b,g,mode == 0) { return false }
+    call_gate(e,b,g,id,cred,offered,false) && close_gate(e,b,g,false) && entry_count(e,b,g) == attempts+1
+}
+fn gate_trial(e: u64,b: u64) -> u8 needs { Java,std.Unsafe } {
+    let jar = "file:/D:/IRIS/Torus-W0/mls-kmp-170/lib/mls-jvm.jar"
+    if !loaded_from(e,b,"com/vitorpamplona/mls/group/MlsGroupPolicy",jar) ||
+        !loaded_from(e,b,"com/vitorpamplona/mls/tree/Credential\x24Basic",jar) { return 120 }
+    for mode in 0..43 {
+        if Java.push(table(e,19),e,768) != 0 { let _ = failed(e); return 121 }
+        let ok = if mode < 18 { exercise_gate(e,b,mode) } else if mode < 36 {
+            window_trial(e,b,mode-18)
+        } else if mode < 38 { boundary_trial(e,b,mode == 37) } else if mode < 42 { sequence_trial(e,b,mode-38) } else { empty_arguments(e,b) }
+        let _ = Java.pop(table(e,20),e,0)
+        if !ok || failed(e) { return 130+mode.to_u8() }
+    }
+    208
+}
+
+// Results 0 and 255 distinguish exact denial from a broken diagnostic.
+fn transition(e: u64,b: u64,g: TrialGate,w: Window) -> u8 needs { Java,std.Unsafe } {
+    let c = lookup(e,b,"java/util/concurrent/atomic/AtomicReference")
+    let id = method(e,b,c,"compareAndSet","(Ljava/lang/Object;Ljava/lang/Object;)Z",false)
+    if id == 0 { return 255 }
+    write(b+1024,w.inspected)
+    write(b+1032,w.ready)
+    let opened = Java.boolean(table(e,39),e,g.state,id,b+1024)
+    if failed(e) { return 255 }
+    if opened == 1 { return 79 }
+    let old = invoke(e,b,g.state,"java/util/concurrent/atomic/AtomicReference","getAndSet","(Ljava/lang/Object;)Ljava/lang/Object;",[g.dead])
+    if old == 0 { return 255 }
+    0
+}
+fn window_action(e: u64,b: u64,g: TrialGate,w: Window,iface: u64,cred: u64,key: u64,step: u8) -> u8 needs { Java,std.Unsafe } {
+    if step == 79 { return transition(e,b,g,w) }
+    if step == 67 {
+        let id = method(e,b,iface,"validateCredential","(Lcom/vitorpamplona/mls/tree/Credential;[B)V",false)
+        if id == 0 { return 255 }
+        write(b+1024,cred)
+        write(b+1032,key)
+        Java.action(table(e,63),e,g.proxy,id,b+1024)
+    } else {
+        if step != 70 && step != 84 && step != 77 { return 255 }
+        let name = if step == 70 { "getMaxForwardRatchetDistance" } else if step == 84 { "getOutOfOrderTolerance" } else { "getMaxMessageSize" }
+        let id = method(e,b,iface,name,"()I",false)
+        if id == 0 { return 255 }
+        let limit = Java.int_value(table(e,51),e,g.proxy,id,0)
+        if Java.check(table(e,228),e) == 0 {
+            if limit != 2 { return 255 }
+            return step
+        }
+    }
+    if Java.check(table(e,228),e) == 0 { return step }
+    if denied_by(e,g.denial) { return 0 }
+    255
+}
+fn window_trial(e: u64,b: u64,mode: u64) -> bool needs { Java,std.Unsafe } {
+    let iface = lookup(e,b,"com/vitorpamplona/mls/group/MlsGroupPolicy")
+    let identity = label_bytes(e,b,1)
+    let key = label_bytes(e,b,2)
+    if iface == 0 || identity == 0 || key == 0 { return false }
+    let cred = invoke(e,b,0,"com/vitorpamplona/mls/tree/Credential\x24Basic","<init>","([B)V",[identity])
+    if cred == 0 { return false }
+    let g = TrialGate { state: 0, done: 0, dead: 0, denial: 0, handler: 0, proxy: 0, entries: 0 }
+    let w = Window { inspected: 0, ready: 0, wire: 0 }
+    if !assemble_policy(e,b,identity,key,true,mut g,mut w) { return false }
+    defer { let _ = close_gate(e,b,g,false) }
+    let steps: [u8] = script(mode)
+    if steps.len == 0 || !count_matches(mode,0,false,entry_count(e,b,g)) { return false }
+    for i in 0..steps.len {
+        let result = window_action(e,b,g,w,iface,cred,key,steps[i])
+        if !observed(mode,i,result) || !count_matches(mode,i+1,false,entry_count(e,b,g)) { return false }
+        if result == 0 {
+            let state = invoke(e,b,g.state,"java/util/concurrent/atomic/AtomicReference","get","()Ljava/lang/Object;",[0u64])
+            if state == 0 { return false }
+            let dead = Java.instance(table(e,24),e,state,g.dead)
+            if failed(e) || dead != 1 { return false }
+        }
+    }
+    let old = invoke(e,b,g.state,"java/util/concurrent/atomic/AtomicReference","getAndSet","(Ljava/lang/Object;)Ljava/lang/Object;",[g.dead])
+    if old == 0 { return false }
+    let expected = if mode == 0 { g.done } else if mode == 14 { w.inspected } else if mode == 15 { w.ready } else { g.dead }
+    let same = Java.instance(table(e,24),e,old,expected)
+    if failed(e) || same != 1 { return false }
+    window_action(e,b,g,w,iface,cred,key,67) == 0 &&
+        count_matches(mode,steps.len,true,entry_count(e,b,g)) &&
+        transition(e,b,g,w) == 0 && close_gate(e,b,g,false) &&
+        count_matches(mode,steps.len,true,entry_count(e,b,g))
+}
+
+fn entry_count(e: u64,b: u64,g: TrialGate) -> i32 needs { Java,std.Unsafe } {
+    let c = lookup(e,b,"java/util/concurrent/ArrayBlockingQueue")
+    let id = method(e,b,c,"size","()I",false)
+    if id == 0 || g.entries == 0 { return -1 }
+    let n = Java.int_value(table(e,51),e,g.entries,id,0)
+    if failed(e) { return -1 }
+    n
+}
+
+// Isolate overflow from a prior refusal. Seed only the observation queue,
+// leaving the policy ready for an otherwise matching first invocation.
+fn boundary_trial(e: u64,b: u64,full: bool) -> bool needs { Java,std.Unsafe } {
+    let iface = lookup(e,b,"com/vitorpamplona/mls/group/MlsGroupPolicy")
+    let id = method(e,b,iface,"validateCredential","(Lcom/vitorpamplona/mls/tree/Credential;[B)V",false)
+    let c = lookup(e,b,"java/util/concurrent/ArrayBlockingQueue")
+    let offer = method(e,b,c,"offer","(Ljava/lang/Object;)Z",false)
+    let identity = label_bytes(e,b,1)
+    let key = label_bytes(e,b,2)
+    if id == 0 || offer == 0 || identity == 0 || key == 0 { return false }
+    let cred = invoke(e,b,0,"com/vitorpamplona/mls/tree/Credential\x24Basic","<init>","([B)V",[identity])
+    let marker = fresh(e,b)
+    if cred == 0 || marker == 0 { return false }
+    let g = TrialGate { state: 0, done: 0, dead: 0, denial: 0, handler: 0, proxy: 0, entries: 0 }
+    if !assemble(e,b,identity,key,mut g) { return false }
+    defer { let _ = close_gate(e,b,g,false) }
+    if entry_count(e,b,g) != 0 { return false }
+    let n = if full { 5u64 } else { 4u64 }
+    for i in 0..n {
+        write(b+1024,marker)
+        let added = Java.boolean(table(e,39),e,g.entries,offer,b+1024)
+        if failed(e) || added != 1 { return false }
+    }
+    if entry_count(e,b,g) != (if full { 5 } else { 4 }) { return false }
+    if !call_gate(e,b,g,id,cred,key,!full) { return false }
+    if entry_count(e,b,g) != (if full { 6 } else { 5 }) || !close_gate(e,b,g,!full) { return false }
+    for i in 0..2 {
+        if !call_gate(e,b,g,id,cred,key,false) || entry_count(e,b,g) != 6 { return false }
+    }
+    close_gate(e,b,g,false)
+}

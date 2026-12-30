@@ -1,0 +1,132 @@
+namespace kmpstage
+
+// Disposable two-member control only. All objects stay in the caller's JNI frame.
+fn receipt_equal(e: u64,b: u64,left: u64,right: u64) -> bool needs { Java,std.Unsafe } {
+    if left == 0 || right == 0 { return false }
+    let arrays = lookup(e,b,"java/util/Arrays")
+    let equal = method(e,b,arrays,"equals","([B[B)Z",true)
+    if equal == 0 { return false }
+    write(b+1024,left)
+    write(b+1032,right)
+    let same = Java.boolean(table(e,119),e,arrays,equal,b+1024)
+    !failed(e) && same == 1
+}
+
+// CT-45 two-member fixture. Compare public membership from independently
+// reopened copies. Neither an index nor an account label identifies a key.
+fn receipt_leaf_key(e: u64,b: u64,members: u64,index: u64) -> u64 needs { Java,std.Unsafe } {
+    let entry = invoke(e,b,members,"java/util/List","get","(I)Ljava/lang/Object;",[index])
+    if entry == 0 { return 0 }
+    let number = invoke(e,b,entry,"kotlin/Pair","getFirst","()Ljava/lang/Object;",[0u64])
+    if welcome_int(e,b,number,"java/lang/Integer","intValue") != index.to_i32() { return 0 }
+    let leaf = invoke(e,b,entry,"kotlin/Pair","getSecond","()Ljava/lang/Object;",[0u64])
+    if leaf == 0 { return 0 }
+    invoke(e,b,leaf,"com/vitorpamplona/mls/tree/LeafNode","getSignatureKey","()[B",[0u64])
+}
+
+fn same_receipt_group(e: u64,b: u64,sender: u64,peer: u64,pending: u64,epoch: u64) -> bool needs { Java,std.Unsafe } {
+    if peer == 0 || !matches_state(e,peer,pending,epoch,0,2) { return false }
+    if Java.push(table(e,19),e,96) != 0 { return false }
+    defer { let _ = Java.pop(table(e,20),e,0) }
+    let owner = "com/vitorpamplona/mls/group/MlsGroup"
+    if welcome_int(e,b,sender,owner,"getLeafIndex") != 0 || welcome_int(e,b,peer,owner,"getLeafIndex") != 1 { return false }
+    let left = invoke(e,b,sender,owner,"getGroupId","()[B",[0u64])
+    let right = invoke(e,b,peer,owner,"getGroupId","()[B",[0u64])
+    if !receipt_equal(e,b,left,right) { return false }
+    let a = invoke(e,b,sender,owner,"members","()Ljava/util/List;",[0u64])
+    let z = invoke(e,b,peer,owner,"members","()Ljava/util/List;",[0u64])
+    if welcome_int(e,b,a,"java/util/List","size") != 2 || welcome_int(e,b,z,"java/util/List","size") != 2 { return false }
+    for i in 0..2 {
+        let expected = invoke(e,b,sender,owner,"memberIdentity","(I)[B",[i])
+        let actual = invoke(e,b,peer,owner,"memberIdentity","(I)[B",[i])
+        if !receipt_equal(e,b,expected,actual) { return false }
+        let key = receipt_leaf_key(e,b,a,i)
+        if !receipt_equal(e,b,key,receipt_leaf_key(e,b,z,i)) { return false }
+    }
+    true
+}
+
+fn peer_receipt(e: u64,b: u64,original: u64,candidate: u64,bytes: u64) -> u8 needs { Java,std.Unsafe } {
+    let group = "com/vitorpamplona/mls/group/MlsGroup"
+    let state = "com/vitorpamplona/mls/group/MlsGroupState"
+    let c = lookup(e,b,group)
+    let pending = method(e,b,c,"getHasPendingCommit","()Z",false)
+    let epoch = method(e,b,c,"getEpoch","()J",false)
+    let merge = method(e,b,c,"mergePendingCommit","()V",false)
+    let decrypt = method(e,b,c,"decryptOrNull","([B)Lcom/vitorpamplona/mls/group/DecryptedMessage;",false)
+    if pending == 0 || epoch == 0 || merge == 0 || decrypt == 0 { return 131 }
+    if original == 0 || candidate == 0 || bytes == 0 { return 132 }
+    if !matches_state(e,original,pending,epoch,1,1) || !matches_state(e,candidate,pending,epoch,0,2) { return 133 }
+    if welcome_int(e,b,candidate,group,"getLeafIndex") != 1 || welcome_int(e,b,original,group,"getLeafIndex") != 0 { return 134 }
+
+    // Restore a deep copy, including the sender's staged commit and its exact frame.
+    let maker = constant(e,b,group,"Companion","Lcom/vitorpamplona/mls/group/MlsGroup\x24Companion;")
+    let rules = constant(e,b,"com/vitorpamplona/mls/group/MlsGroupPolicy","Companion","Lcom/vitorpamplona/mls/group/MlsGroupPolicy\x24Companion;")
+    let codec = constant(e,b,state,"Companion","Lcom/vitorpamplona/mls/group/MlsGroupState\x24Companion;")
+    if maker == 0 || rules == 0 || codec == 0 { return 135 }
+    let policy = invoke(e,b,rules,"com/vitorpamplona/mls/group/MlsGroupPolicy\x24Companion","getPermissive","()Lcom/vitorpamplona/mls/group/MlsGroupPolicy;",[0u64])
+    if policy == 0 { return 136 }
+    let saved = invoke(e,b,original,group,"saveState","()Lcom/vitorpamplona/mls/group/MlsGroupState;",[0u64])
+    if saved == 0 { return 137 }
+    let encoded = invoke(e,b,saved,state,"encodeTls","()[B",[0u64])
+    if encoded == 0 { return 138 }
+    let decoded = invoke(e,b,codec,"com/vitorpamplona/mls/group/MlsGroupState\x24Companion","decodeTls","([B)Lcom/vitorpamplona/mls/group/MlsGroupState;",[encoded])
+    if decoded == 0 { return 139 }
+    let staged = invoke(e,b,decoded,state,"getPendingCommit","()Lcom/vitorpamplona/mls/group/StagedCommitState;",[0u64])
+    if staged == 0 { return 140 }
+    let result = invoke(e,b,staged,"com/vitorpamplona/mls/group/StagedCommitState","getResult","()Lcom/vitorpamplona/mls/messages/CommitResult;",[0u64])
+    if result == 0 { return 141 }
+    let expected = frame(e,b,result)
+    if !receipt_equal(e,b,expected,bytes) { return 142 }
+    let shadow = invoke(e,b,maker,"com/vitorpamplona/mls/group/MlsGroup\x24Companion","restore","(Lcom/vitorpamplona/mls/group/MlsGroupState;Lcom/vitorpamplona/mls/group/MlsGroupPolicy;)Lcom/vitorpamplona/mls/group/MlsGroup;",[decoded,policy])
+    if shadow == 0 || !matches_state(e,shadow,pending,epoch,1,1) { return 143 }
+    Java.action(table(e,63),e,shadow,merge,0)
+    if failed(e) || !matches_state(e,shadow,pending,epoch,0,2) { return 144 }
+
+    // The peer encrypts the complete commit as application data with a fixed receipt tag.
+    let tag = Java.array(table(e,176),e,8)
+    if failed(e) || tag == 0 { return 145 }
+    let label = cstr(b+1200,"W0-ACK-1")
+    Java.byte_region(table(e,208),e,tag,0,8,label)
+    if failed(e) { return 146 }
+    let reply = invoke(e,b,candidate,group,"encrypt","([B[BI)[B",[bytes,tag,0u64])
+    if reply == 0 { return 147 }
+    let status = verify_peer_reply(e,b,shadow,decrypt,reply,expected,tag)
+    if status != 0 { return status }
+    if !matches_state(e,original,pending,epoch,1,1) || !matches_state(e,shadow,pending,epoch,0,2) || !matches_state(e,candidate,pending,epoch,0,2) { return 155 }
+    0
+}
+
+fn verify_peer_reply(e: u64,b: u64,shadow: u64,decrypt: u64,reply: u64,expected: u64,tag: u64) -> u8 needs { Java,std.Unsafe } {
+    verify_trial_message(e,b,shadow,decrypt,reply,expected,tag,1)
+}
+
+fn verify_trial_message(e: u64,b: u64,shadow: u64,decrypt: u64,reply: u64,expected: u64,tag: u64,leaf: i32) -> u8 needs { Java,std.Unsafe } {
+    write(b+1024,reply)
+    let msg = Java.object(table(e,36),e,shadow,decrypt,b+1024)
+    if failed(e) || msg == 0 { return 148 }
+    let owner = "com/vitorpamplona/mls/group/DecryptedMessage"
+    let message_epoch = method(e,b,lookup(e,b,owner),"getEpoch","()J",false)
+    if message_epoch == 0 { return 149 }
+    let number = Java.long_value(table(e,54),e,msg,message_epoch,0)
+    if failed(e) || number != 2 || welcome_int(e,b,msg,owner,"getSenderLeafIndex") != leaf { return 150 }
+    let kind = invoke(e,b,msg,owner,"getContentType","()Lcom/vitorpamplona/mls/framing/ContentType;",[0u64])
+    let app = constant(e,b,"com/vitorpamplona/mls/framing/ContentType","APPLICATION","Lcom/vitorpamplona/mls/framing/ContentType;")
+    if kind == 0 || app == 0 { return 151 }
+    // JNI IsSameObject compares the enum values, not the local handle addresses.
+    let same = Java.instance(table(e,24),e,kind,app)
+    if failed(e) || same != 1 { return 152 }
+    let content = invoke(e,b,msg,owner,"getContent","()[B",[0u64])
+    let aad = invoke(e,b,msg,owner,"getAuthenticatedData","()[B",[0u64])
+    if !receipt_equal(e,b,content,expected) || !receipt_equal(e,b,aad,tag) { return 153 }
+
+    if !rejects_duplicate(e,b,shadow,decrypt,reply) { return 154 }
+    0
+}
+
+// A second decrypt must return null without a JNI fault.
+fn rejects_duplicate(e: u64,b: u64,shadow: u64,decrypt: u64,reply: u64) -> bool needs { Java,std.Unsafe } {
+    write(b+1024,reply)
+    let duplicate = Java.object(table(e,36),e,shadow,decrypt,b+1024)
+    !failed(e) && duplicate == 0
+}

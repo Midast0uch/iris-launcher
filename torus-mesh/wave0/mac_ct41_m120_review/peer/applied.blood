@@ -1,0 +1,86 @@
+namespace kmpstage
+
+// Restricted to the existing two-member commit fixture.
+fn applied_member(e: u64,b: u64,obj: u64) -> bool needs { Java,std.Unsafe } {
+    let group = "com/vitorpamplona/mls/group/MlsGroup"
+    if welcome_int(e,b,obj,group,"getLeafIndex") != 1 { return false }
+    let c = lookup(e,b,group)
+    let local = method(e,b,c,"isLocalMember","()Z",false)
+    let queued = method(e,b,c,"hasPendingProposals","()Z",false)
+    if local == 0 || queued == 0 { return false }
+    let active = Java.boolean(table(e,39),e,obj,local,0)
+    if failed(e) || active != 1 { return false }
+    let any = Java.boolean(table(e,39),e,obj,queued,0)
+    !failed(e) && any == 0
+}
+
+fn applied_sender(e: u64,b: u64,msg: u64,sender: u64) -> bool needs { Java,std.Unsafe } {
+    let kind = invoke(e,b,sender,"com/vitorpamplona/mls/framing/Sender","getSenderType","()Lcom/vitorpamplona/mls/framing/SenderType;",[0u64])
+    if welcome_int(e,b,kind,"com/vitorpamplona/mls/framing/SenderType","getValue") != 1 { return false }
+    let c = lookup(e,b,"com/vitorpamplona/mls/group/ProcessedMessage\x24AppliedCommit")
+    let removed = method(e,b,c,"getRemovedSelf","()Z",false)
+    let epoch = method(e,b,c,"getEpoch","()J",false)
+    if removed == 0 || epoch == 0 { return false }
+    let gone = Java.boolean(table(e,39),e,msg,removed,0)
+    if failed(e) || gone != 0 { return false }
+    let number = Java.long_value(table(e,54),e,msg,epoch,0)
+    !failed(e) && number == 2
+}
+
+// Inspect the single inline proposal only after the caller checks both counts.
+fn applied_extra(e: u64,b: u64,proposals: u64,extensions: u64) -> bool needs { Java,std.Unsafe } {
+    let list = "java/util/List"
+    let item = invoke(e,b,proposals,list,"get","(I)Ljava/lang/Object;",[0u64])
+    let owner = "com/vitorpamplona/mls/group/PendingProposal"
+    let c = lookup(e,b,owner)
+    if item == 0 || c == 0 { return false }
+    let valid = Java.instance(table(e,32),e,item,c)
+    if failed(e) || valid != 1 { return false }
+    let from = method(e,b,c,"isFrom","(I)Z",false)
+    let content = method(e,b,c,"getAuthenticatedContentBytes","()[B",false)
+    if from == 0 || content == 0 { return false }
+    write(b+1024,0)
+    let member = Java.boolean(table(e,39),e,item,from,b+1024)
+    if failed(e) || member != 1 { return false }
+    let auth = Java.object(table(e,36),e,item,content,0)
+    if failed(e) || auth != 0 { return false }
+    let change = invoke(e,b,item,owner,"getProposal","()Lcom/vitorpamplona/mls/messages/Proposal;",[0u64])
+    applied_change(e,b,change,extensions)
+}
+
+fn applied_change(e: u64,b: u64,change: u64,extensions: u64) -> bool needs { Java,std.Unsafe } {
+    let list = "java/util/List"
+    let subtype = "com/vitorpamplona/mls/messages/Proposal\x24GroupContextExtensions"
+    let cls = lookup(e,b,subtype)
+    if change == 0 || cls == 0 { return false }
+    let right_kind = Java.instance(table(e,32),e,change,cls)
+    if failed(e) || right_kind != 1 { return false }
+    let proposed = invoke(e,b,change,subtype,"getExtensions","()Ljava/util/List;",[0u64])
+    if welcome_int(e,b,proposed,list,"size") != 1 { return false }
+    let left = invoke(e,b,proposed,list,"get","(I)Ljava/lang/Object;",[0u64])
+    let right = invoke(e,b,extensions,list,"get","(I)Ljava/lang/Object;",[0u64])
+    let ext = "com/vitorpamplona/mls/tree/Extension"
+    if welcome_int(e,b,left,ext,"getExtensionType") != 3 || right == 0 { return false }
+    let before = invoke(e,b,left,ext,"getExtensionData","()[B",[0u64])
+    let after = invoke(e,b,right,ext,"getExtensionData","()[B",[0u64])
+    welcome_int(e,b,right,ext,"getExtensionType") == 3 && basic_matches(e,b,before) &&
+        basic_matches(e,b,after) && receipt_equal(e,b,before,after)
+}
+fn state_tree(e: u64,b: u64,state: u64) -> u64 needs { Java,std.Unsafe } {
+    if state == 0 { return 0 }
+    invoke(e,b,state,"com/vitorpamplona/mls/group/MlsGroupState","getTreeBytes","()[B",[0u64])
+}
+fn freeze_after_tree(e: u64,b: u64,g: u64) -> u64 needs { Java,std.Unsafe } {
+    if g == 0 { return 0 }
+    let state = invoke(e,b,g,"com/vitorpamplona/mls/group/MlsGroup","saveState","()Lcom/vitorpamplona/mls/group/MlsGroupState;",[0u64])
+    if state == 0 { return 0 }
+    let stage = invoke(e,b,state,"com/vitorpamplona/mls/group/MlsGroupState","getPendingCommit","()Lcom/vitorpamplona/mls/group/StagedCommitState;",[0u64])
+    if stage == 0 { return 0 }
+    let after = invoke(e,b,stage,"com/vitorpamplona/mls/group/StagedCommitState","getAfter","()Lcom/vitorpamplona/mls/group/MlsGroupState;",[0u64])
+    let tree = state_tree(e,b,after)
+    let copy = pair_copy(e,b,tree)
+    if !receipt_equal(e,b,tree,copy) { return 0 }
+    let same = Java.instance(table(e,24),e,tree,copy)
+    if failed(e) || same != 0 { return 0 }
+    copy
+}

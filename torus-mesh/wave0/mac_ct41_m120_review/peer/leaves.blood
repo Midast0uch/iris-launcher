@@ -1,0 +1,77 @@
+namespace kmpstage
+
+// Same-result public leaf encodings for one fixed two-member fixture.
+fn leaf_kind(e: u64,b: u64,obj: u64,name: str) -> bool needs { Java,std.Unsafe } {
+    if obj == 0 { return false }
+    let c = lookup(e,b,name)
+    if c == 0 { return false }
+    let ok = Java.instance(table(e,32),e,obj,c)
+    !failed(e) && ok == 1
+}
+fn leaf_bytes(e: u64,b: u64,node: u64) -> u64 needs { Java,std.Unsafe } {
+    let name = "com/vitorpamplona/mls/tree/LeafNode"
+    if !leaf_kind(e,b,node,name) { return 0 }
+    invoke(e,b,node,name,"toTlsBytes","()[B",[0u64])
+}
+fn leaf_copy(e: u64,b: u64,node: u64) -> u64 needs { Java,std.Unsafe } {
+    let bytes = leaf_bytes(e,b,node)
+    let frozen = pair_copy(e,b,bytes)
+    if frozen == 0 || !receipt_equal(e,b,bytes,frozen) { return 0 }
+    let same = Java.instance(table(e,24),e,bytes,frozen)
+    if failed(e) || same != 0 { return 0 }
+    frozen
+}
+fn path_copy(e: u64,b: u64,raw: u64) -> u64 needs { Java,std.Unsafe } {
+    let owner = "com/vitorpamplona/mls/messages/Commit"
+    let commit = wire_decode(e,b,raw,owner)
+    if commit == 0 || !receipt_equal(e,b,raw,invoke(e,b,commit,owner,"toTlsBytes","()[B",[0u64])) { return 0 }
+    let name = "com/vitorpamplona/mls/messages/UpdatePath"
+    let path = invoke(e,b,commit,owner,"getUpdatePath","()L$name;",[0u64])
+    if !leaf_kind(e,b,path,name) { return 0 }
+    let node = invoke(e,b,path,name,"getLeafNode","()Lcom/vitorpamplona/mls/tree/LeafNode;",[0u64])
+    leaf_copy(e,b,node)
+}
+priv fn member_leaf(e: u64,b: u64,list: u64,i: u64,expected: u64) -> bool needs { Java,std.Unsafe } {
+    let item = invoke(e,b,list,"java/util/List","get","(I)Ljava/lang/Object;",[i])
+    if !leaf_kind(e,b,item,"kotlin/Pair") { return false }
+    let index = invoke(e,b,item,"kotlin/Pair","getFirst","()Ljava/lang/Object;",[0u64])
+    if !leaf_kind(e,b,index,"java/lang/Integer") ||
+        welcome_int(e,b,index,"java/lang/Integer","intValue") != i.to_i32() { return false }
+    let leaf = invoke(e,b,item,"kotlin/Pair","getSecond","()Ljava/lang/Object;",[0u64])
+    receipt_equal(e,b,expected,leaf_bytes(e,b,leaf))
+}
+fn leaf_roster(e: u64,b: u64,obj: u64,staged: bool,path: u64,recipient: u64) -> bool needs { Java,std.Unsafe } {
+    if obj == 0 || !pair_distinct(e,b,path,recipient) { return false }
+    if Java.push(table(e,19),e,64) != 0 { let _ = failed(e); return false }
+    defer { let _ = Java.pop(table(e,20),e,0) }
+    let name = if staged { "com/vitorpamplona/mls/group/StagedWelcome" } else { "com/vitorpamplona/mls/group/MlsGroup" }
+    if staged {
+        let node = invoke(e,b,obj,name,"getWelcomer","()Lcom/vitorpamplona/mls/tree/LeafNode;",[0u64])
+        if !receipt_equal(e,b,path,leaf_bytes(e,b,node)) { return false }
+    }
+    let members = invoke(e,b,obj,name,"members","()Ljava/util/List;",[0u64])
+    leaf_kind(e,b,members,"java/util/List") && welcome_int(e,b,members,"java/util/List","size") == 2 &&
+        member_leaf(e,b,members,0,path) && member_leaf(e,b,members,1,recipient)
+}
+
+fn leaf_tree(e: u64,b: u64,bytes: u64,path: u64,recipient: u64) -> bool needs { Java,std.Unsafe } {
+    if bytes == 0 || !pair_distinct(e,b,path,recipient) { return false }
+    if Java.push(table(e,19),e,64) != 0 { let _ = failed(e); return false }
+    defer { let _ = Java.pop(table(e,20),e,0) }
+    let name = "com/vitorpamplona/mls/tree/RatchetTree"
+    let tree = wire_decode(e,b,bytes,name)
+    if tree == 0 || welcome_int(e,b,tree,name,"getLeafCount") != 2 { return false }
+    let leaf = "(I)Lcom/vitorpamplona/mls/tree/LeafNode;"
+    let first = invoke(e,b,tree,name,"getLeaf",leaf,[0u64])
+    let second = invoke(e,b,tree,name,"getLeaf",leaf,[1u64])
+    if !receipt_equal(e,b,path,leaf_bytes(e,b,first)) ||
+        !receipt_equal(e,b,recipient,leaf_bytes(e,b,second)) { return false }
+    let codec = "com/vitorpamplona/mls/codec/TlsWriter"
+    let writer = invoke(e,b,0,codec,"<init>","()V",[0u64])
+    let encode = method(e,b,lookup(e,b,name),"encodeTls","(L$codec;)V",false)
+    if writer == 0 || encode == 0 { return false }
+    write(b+1024,writer)
+    Java.action(table(e,63),e,tree,encode,b+1024)
+    if failed(e) { return false }
+    receipt_equal(e,b,bytes,invoke(e,b,writer,codec,"toByteArray","()[B",[0u64]))
+}

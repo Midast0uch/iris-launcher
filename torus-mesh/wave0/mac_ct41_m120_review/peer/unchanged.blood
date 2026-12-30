@@ -1,0 +1,30 @@
+namespace kmpstage
+
+// The baseline belongs to the outer frame. Never give it to decode or
+// processMessage. Compare a new encoding even on a refused candidate.
+fn recipient_intact(e: u64,b: u64,joined: u64,baseline: u64) -> bool needs { Java,std.Unsafe } {
+    if joined == 0 || baseline == 0 { return false }
+    let current = private_encoding(e,b,group_state(e,b,joined))
+    if !exact_state(e,b,baseline,current) { return false }
+    let same = Java.instance(table(e,24),e,current,baseline)
+    !failed(e) && same == 0
+}
+fn guarded_commit(e: u64,b: u64,maker: u64,original: u64,joined: u64,aad: u64,wire: u64,extra: bool,trial: str,pair: FixturePair,initial_leaf: u64,recipient_leaf: u64,prior_view: EpochView) -> u8 needs { Native,Java,std.Unsafe,std.sys.Host } {
+    if joined == 0 || original == 0 || failed(e) { return 123 }
+    let alias = Java.instance(table(e,24),e,joined,original)
+    if failed(e) || alias != 0 { return 123 }
+    let baseline = private_copy(e,b,private_encoding(e,b,group_state(e,b,joined)))
+    if baseline == 0 || !recipient_intact(e,b,joined,baseline) { return 123 }
+    let input = private_copy(e,b,baseline)
+    if input == 0 { return 124 }
+    if Java.push(table(e,19),e,2048) != 0 { let _ = failed(e); return 125 }
+    let status = inspect_commit(e,b,maker,original,joined,aad,wire,extra,trial,pair,initial_leaf,recipient_leaf,prior_view,baseline,input)
+    let threw = failed(e)
+    let retained = Java.pop(table(e,20),e,0)
+    let pop_error = failed(e)
+    let intact = recipient_intact(e,b,joined,baseline)
+    if !intact { return 126 }
+    if !exact_state(e,b,baseline,input) { return 127 }
+    if threw || pop_error || retained != 0 { return 128 }
+    status
+}

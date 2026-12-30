@@ -1,0 +1,53 @@
+namespace kmpstage
+fn public_method(e: u64,b: u64,c: u64,name: str,sig: str) -> u64 needs { Java,std.Unsafe } {
+    let id = method(e,b,c,name,sig,false)
+    if id == 0 { return 0 }
+    let reflected = Java.reflected(table(e,9),e,c,id,0)
+    if failed(e) { return 0 }
+    reflected
+}
+fn ignore_arg(e: u64,b: u64,h: u64,pos: u64,types: u64) -> u64 needs { Java,std.Unsafe } {
+    if h == 0 { return 0 }
+    invoke(e,b,0,"java/lang/invoke/MethodHandles","dropArguments","(Ljava/lang/invoke/MethodHandle;ILjava/util/List;)Ljava/lang/invoke/MethodHandle;",[h,pos,types])
+}
+fn bound_handle(e: u64,b: u64,access: u64,values: u64,owner: str,name: str,sig: str) -> u64 needs { Java,std.Unsafe } {
+    let m = public_method(e,b,lookup(e,b,owner),name,sig)
+    if m == 0 { return 0 }
+    let raw = invoke(e,b,access,"java/lang/invoke/MethodHandles\x24Lookup","unreflect","(Ljava/lang/reflect/Method;)Ljava/lang/invoke/MethodHandle;",[m])
+    if raw == 0 { return 0 }
+    invoke(e,b,raw,"java/lang/invoke/MethodHandle","bindTo","(Ljava/lang/Object;)Ljava/lang/invoke/MethodHandle;",[values])
+}
+fn denied_by(e: u64,denial: u64) -> bool needs { Java,std.Unsafe } {
+    let caught = Java.exception(table(e,15),e)
+    if caught == 0 { return false }
+    Java.clear(table(e,17),e)
+    Java.instance(table(e,24),e,caught,denial) == 1 && !failed(e)
+}
+priv fn pair_copy(e: u64,b: u64,a: u64) -> u64 needs { Java,std.Unsafe } {
+    if a == 0 { return 0 }
+    let n = Java.length(table(e,171),e,a)
+    if failed(e) || n <= 0 { return 0 }
+    invoke(e,b,0,"java/util/Arrays","copyOf","([BI)[B",[a,n.to_u64()])
+}
+fn private_copy(e: u64,b: u64,data: u64) -> u64 needs { Java,std.Unsafe } {
+    if data == 0 { return 0 }
+    let copy = pair_copy(e,b,data)
+    if !exact_state(e,b,data,copy) { return 0 }
+    let alias = Java.instance(table(e,24),e,data,copy)
+    if failed(e) || alias != 0 { return 0 }
+    copy
+}
+fn exact_state(e: u64,b: u64,left: u64,right: u64) -> bool needs { Java,std.Unsafe } {
+    if left == 0 || right == 0 { return false }
+    let n = Java.length(table(e,171),e,left)
+    if failed(e) || n <= 0 { return false }
+    let size = Java.length(table(e,171),e,right)
+    if failed(e) || n != size { return false }
+    let c = lookup(e,b,"java/security/MessageDigest")
+    let equal = method(e,b,c,"isEqual","([B[B)Z",true)
+    if equal == 0 { return false }
+    write(b+1024,left)
+    write(b+1032,right)
+    let same = Java.boolean(table(e,119),e,c,equal,b+1024)
+    !failed(e) && same == 1
+}

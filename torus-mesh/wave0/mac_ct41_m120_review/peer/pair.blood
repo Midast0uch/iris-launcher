@@ -1,0 +1,56 @@
+namespace kmpstage
+
+// JNI local references owned by the enclosing disposable Welcome trial.
+@derive(Copy)
+struct FixturePair {
+    group_id: u64, first: u64, second: u64, first_key: u64, second_key: u64
+}
+
+priv fn pair_copy(e: u64,b: u64,a: u64) -> u64 needs { Java,std.Unsafe } {
+    if a == 0 { return 0 }
+    let n = Java.length(table(e,171),e,a)
+    if failed(e) || n <= 0 { return 0 }
+    invoke(e,b,0,"java/util/Arrays","copyOf","([BI)[B",[a,n.to_u64()])
+}
+
+priv fn pair_distinct(e: u64,b: u64,a: u64,z: u64) -> bool needs { Java,std.Unsafe } {
+    if a == 0 || z == 0 { return false }
+    let cls = lookup(e,b,"java/util/Arrays")
+    let id = method(e,b,cls,"equals","([B[B)Z",true)
+    if id == 0 { return false }
+    write(b+1024,a)
+    write(b+1032,z)
+    let same = Java.boolean(table(e,119),e,cls,id,b+1024)
+    !failed(e) && same == 0
+}
+
+priv fn pair_entry(e: u64,b: u64,members: u64,index: u64,identity: u64,key: u64) -> bool needs { Java,std.Unsafe } {
+    let entry = invoke(e,b,members,"java/util/List","get","(I)Ljava/lang/Object;",[index])
+    if entry == 0 { return false }
+    let number = invoke(e,b,entry,"kotlin/Pair","getFirst","()Ljava/lang/Object;",[0u64])
+    if welcome_int(e,b,number,"java/lang/Integer","intValue") != index.to_i32() { return false }
+    let leaf = invoke(e,b,entry,"kotlin/Pair","getSecond","()Ljava/lang/Object;",[0u64])
+    if leaf == 0 { return false }
+    let node = "com/vitorpamplona/mls/tree/LeafNode"
+    let public_key = invoke(e,b,leaf,node,"getSignatureKey","()[B",[0u64])
+    if !receipt_equal(e,b,key,public_key) { return false }
+    let credential = invoke(e,b,leaf,node,"getCredential","()Lcom/vitorpamplona/mls/tree/Credential;",[0u64])
+    let basic = "com/vitorpamplona/mls/tree/Credential\x24Basic"
+    let cls = lookup(e,b,basic)
+    if credential == 0 || cls == 0 { return false }
+    let ok = Java.instance(table(e,32),e,credential,cls)
+    if failed(e) || ok != 1 { return false }
+    let bytes = invoke(e,b,credential,basic,"getIdentity","()[B",[0u64])
+    receipt_equal(e,b,identity,bytes)
+}
+
+fn pair_matches(e: u64,b: u64,obj: u64,owner: str,pair: FixturePair) -> bool needs { Java,std.Unsafe } {
+    if obj == 0 { return false }
+    if Java.push(table(e,19),e,64) != 0 { let _ = failed(e); return false }
+    defer { let _ = Java.pop(table(e,20),e,0) }
+    let gid = invoke(e,b,obj,owner,"getGroupId","()[B",[0u64])
+    if !receipt_equal(e,b,pair.group_id,gid) { return false }
+    let members = invoke(e,b,obj,owner,"members","()Ljava/util/List;",[0u64])
+    if welcome_int(e,b,members,"java/util/List","size") != 2 { return false }
+    pair_entry(e,b,members,0,pair.first,pair.first_key) && pair_entry(e,b,members,1,pair.second,pair.second_key)
+}

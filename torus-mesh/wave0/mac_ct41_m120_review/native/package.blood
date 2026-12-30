@@ -1,0 +1,9 @@
+Package {
+    name: "peer_observation"
+    version: "0.1.0"
+    entry: "kmpstage.main"
+    ffi: Ffi {
+        symbols: ["calloc","free","slot_push","slot_pop","slot_same","slot_len","slot_item","slot_flag","slot_object","slot_integer"]
+        macos: Link { libs: ["System"] }
+    }
+}

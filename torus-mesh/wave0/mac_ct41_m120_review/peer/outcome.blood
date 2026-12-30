@@ -1,0 +1,49 @@
+namespace kmpstage
+
+// Within a single disposable operation. Never reuse this counter for a retry.
+fn inspect_once(e: u64,b: u64,candidate: u64,settled: u64,required: u64,joined: u64,original: u64,bytes: u64,frozen: u64,gate: TrialGate,window: Window,early: bool,mut observation: EntryObservation) -> u64 needs { Java,std.Unsafe } {
+    let owner = "com/vitorpamplona/mls/group/MlsGroup"
+    if observation.attempts != 0 || joined == 0 || original == 0 || !leaf_kind(e,b,candidate,owner) { return 0 }
+    if required == 0 || settled == 0 { return 0 }
+    let receiver = Java.instance(table(e,24),e,candidate,settled)
+    if failed(e) || receiver != 1 { return 0 }
+    let peer_alias = Java.instance(table(e,24),e,candidate,joined)
+    if failed(e) || peer_alias != 0 { return 0 }
+    let sender_alias = Java.instance(table(e,24),e,candidate,original)
+    if failed(e) || sender_alias != 0 { return 0 }
+    if !exact_state(e,b,frozen,bytes) { return 0 }
+    let frame_alias = Java.instance(table(e,24),e,frozen,bytes)
+    if failed(e) || frame_alias != 0 { return 0 }
+    let cls = lookup(e,b,owner)
+    let id = method(e,b,cls,"processMessage","([B)Lcom/vitorpamplona/mls/group/ProcessedMessage;",false)
+    if id == 0 { return 0 }
+    let actual = Java.reflected(table(e,9),e,cls,id,0)
+    if failed(e) || actual == 0 { return 0 }
+    let equal = method(e,b,lookup(e,b,"java/lang/reflect/Method"),"equals","(Ljava/lang/Object;)Z",false)
+    if equal == 0 { return 0 }
+    write(b+1024,actual)
+    let same = Java.boolean(table(e,39),e,required,equal,b+1024)
+    if failed(e) || same != 1 { return 0 }
+    let result = inbound_once(e,b,candidate,id,bytes,gate,window,early,mut observation)
+    if early || result == 0 { return 0 }
+    if failed(e) || !leaf_kind(e,b,result,"com/vitorpamplona/mls/group/ProcessedMessage\x24AppliedCommit") { return 0 }
+    if !exact_state(e,b,frozen,bytes) { return 0 }
+    result
+}
+
+// Each observation resolves the list again. Equality of provider list
+// references gives no credit. The pin precedes staging and wire_matches
+// independently checks the actual Inline inner bytes against that same pin.
+fn resolved_matches(e: u64,b: u64,msg: u64,extra: bool,pin: u64) -> bool needs { Java,std.Unsafe } {
+    let applied = "com/vitorpamplona/mls/group/ProcessedMessage\x24AppliedCommit"
+    if !leaf_kind(e,b,msg,applied) || (pin != 0) != extra { return false }
+    let list = "java/util/List"
+    let items = invoke(e,b,msg,applied,"getProposals","()Ljava/util/List;",[0u64])
+    if !leaf_kind(e,b,items,list) { return false }
+    let n = welcome_int(e,b,items,list,"size")
+    if !extra { return n == 0 }
+    if n != 1 { return false }
+    let proposal = local_item(e,b,items,0)
+    if proposal == 0 { return false }
+    exact_state(e,b,pin,gce_bytes(e,b,proposal))
+}

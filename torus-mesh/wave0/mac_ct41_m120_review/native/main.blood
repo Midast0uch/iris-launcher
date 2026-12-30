@@ -1,0 +1,202 @@
+namespace kmpstage
+
+extern service Native {
+    fn alloc(n: u64,w: u64) -> u64 = "calloc"
+    fn release(p: u64) = "free"
+}
+extern service Java {
+    fn push(slot: u64,e: u64,n: i32) -> i32 = "slot_push"
+    fn pop(slot: u64,e: u64,obj: u64) -> u64 = "slot_pop"
+    fn instance(slot: u64,e: u64,a: u64,z: u64) -> u8 = "slot_same"
+    fn length(slot: u64,e: u64,obj: u64) -> i32 = "slot_len"
+    fn item(slot: u64,e: u64,obj: u64,index: i32) -> u64 = "slot_item"
+    fn boolean(slot: u64,e: u64,obj: u64,id: u64,args: u64) -> u8 = "slot_flag"
+    fn object(slot: u64,e: u64,obj: u64,id: u64,args: u64) -> u64 = "slot_object"
+    fn int_value(slot: u64,e: u64,obj: u64,id: u64,args: u64) -> i32 = "slot_integer"
+}
+@derive(Copy)
+struct TrialGate { proxy: u64, entries: u64, history: u64, state: u64, done: u64, dead: u64, denial: u64 }
+@derive(Copy)
+struct Window { inspected: u64, ready: u64 }
+fn table(e: u64,i: u64) -> u64 { i }
+fn read(p: u64) -> u64 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u64>(p).read() }
+fn write(p: u64,v: u64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(p).write(v) }
+fn failed(e: u64) -> bool needs { std.Unsafe } {
+    let error = read(e+8)
+    write(e+8,0)
+    error != 0
+}
+fn denied_by(e: u64,denial: u64) -> bool needs { std.Unsafe } {
+    let exact = read(e+8) == denial
+    write(e+8,0)
+    exact
+}
+fn loaded_from(e: u64,b: u64,name: str,path: str) -> bool { false }
+fn lookup(e: u64,b: u64,name: str) -> u64 { 1 }
+fn method(e: u64,b: u64,c: u64,name: str,sig: str,shared: bool) -> u64 {
+    if name == "size" { return 10 }
+    if name == "compareAndSet" { return 11 }
+    if name == "equals" { return 12 }
+    if name == "getMaxMessageSize" { return 13 }
+    0
+}
+fn public_method(e: u64,b: u64,c: u64,name: str,sig: str) -> u64 {
+    for i in 0..8 { if name == step_name(i) { return 100+i } }
+    0
+}
+fn invoke(e: u64,b: u64,obj: u64,owner: str,name: str,sig: str,args: [u64]) -> u64 needs { std.Unsafe } {
+    if name == "toArray" && obj == 3 { return 50 }
+    if name == "get" && obj == 4 { return read(e+16) }
+    if name == "getAndSet" && obj == 4 {
+        let old = read(e+16)
+        write(e+16,args[0])
+        return old
+    }
+    0
+}
+@export("slot_push")
+pub fn push(slot: u64,e: u64,n: i32) -> i32 {
+    provide { std.Unsafe } {
+        if n != 128 || slot != 19 || read(e+48) != 0 { return -1 }
+        write(e+48,1)
+        0
+    }
+}
+@export("slot_pop")
+pub fn pop(slot: u64,e: u64,obj: u64) -> u64 {
+    provide { std.Unsafe } { if slot == 20 { write(e+48,0) }
+    0 }
+}
+@export("slot_same")
+pub fn same(slot: u64,e: u64,a: u64,z: u64) -> u8 {
+    if slot == 24 && a == z { 1 } else { 0 }
+}
+@export("slot_len")
+pub fn length(slot: u64,e: u64,obj: u64) -> i32 {
+    provide { std.Unsafe } {
+        if slot != 171 || obj != 50 { return -1 }
+        read(e+32).to_i32()
+    }
+}
+@export("slot_item")
+pub fn item(slot: u64,e: u64,obj: u64,index: i32) -> u64 {
+    provide { std.Unsafe } {
+        if slot != 173 || obj != 50 || index < 0 || index >= 11 { return 0 }
+        let order = [106u64,107,100,101,102,103,104,105,106,107,100]
+        if read(e) == 21 && read(e+56) == index.to_u64() { return read(e+64) }
+        order[index.to_u64()]
+    }
+}
+@export("slot_flag")
+pub fn flag(slot: u64,e: u64,obj: u64,id: u64,args: u64) -> u8 {
+    provide { std.Unsafe } {
+        if slot != 39 || args != e+1024 { return 0 }
+        if id == 12 { return if obj == read(args) { 1 } else { 0 } }
+        if id != 11 || obj != 4 || read(e+16) != read(args) || read(e) == 4 { return 0 }
+        write(e+16,read(args+8))
+        if read(e) == 5 { write(e+24,3) }
+        1
+    }
+}
+@export("slot_object")
+pub fn dispatch(slot: u64,e: u64,obj: u64,id: u64,args: u64) -> u64 {
+    provide { std.Unsafe } {
+        write(e+40,read(e+40)+1)
+        if slot != 36 || obj != 30 || id != 31 || args != e+1024 || read(args) != 32 { return 0 }
+        let f = read(e)
+        if read(e+16) == 8 {
+            write(e+8,if f == 6 { 9u64 } else { 7u64 })
+            write(e+16,if f == 7 { 8u64 } else { 6u64 })
+            write(e+24,if f == 8 { 2u64 } else { 3u64 })
+            write(e+32,if f == 9 { 2u64 } else { 3u64 })
+            return if f == 10 { 33 } else { 0 }
+        }
+        if read(e+16) != 9 { return 0 }
+        if f == 11 { write(e+8,7) }
+        write(e+16,if f == 12 { 9u64 } else { 5u64 })
+        write(e+24,if f == 13 { 9u64 } else { 10u64 })
+        write(e+32,if f == 14 { 11u64 } else { 10u64 })
+        if f == 15 { 0 } else { 33 }
+    }
+}
+@export("slot_integer")
+pub fn integer(slot: u64,e: u64,obj: u64,id: u64,args: u64) -> i32 {
+    provide { std.Unsafe } {
+        if slot != 51 { return -1 }
+        if obj == 2 && id == 10 { return read(e+24).to_i32() }
+        if obj == 1 && id == 13 && read(e+16) == 6 {
+            write(e+8,if read(e) == 16 { 9u64 } else { 7u64 })
+            write(e+24,if read(e) == 17 { 10u64 } else { 11u64 })
+            write(e+32,if read(e) == 18 { 10u64 } else { 11u64 })
+        }
+        0
+    }
+}
+fn run_case(e: u64,f: u64,early: bool,index: u64,replacement: u64) -> bool needs { Java,std.Unsafe } {
+    write(e,f)
+    write(e+8,0)
+    write(e+16,if f == 1 { 9u64 } else { 8u64 })
+    write(e+24,if f == 2 { 3u64 } else { 2u64 })
+    write(e+32,if f == 3 { 1u64 } else { 2u64 })
+    write(e+40,0)
+    write(e+48,0)
+    write(e+56,index)
+    write(e+64,replacement)
+    let g = TrialGate { proxy: 1, entries: 2, history: 3, state: 4, done: 5, dead: 6, denial: 7 }
+    let w = Window { inspected: 8, ready: 9 }
+    let seen = EntryObservation { attempts: 0, refused: false }
+    let reply = inbound_once(e,e,30,31,32,g,w,early,mut seen)
+    let before = (f >= 1 && f <= 5) || (f == 21 && index < 2)
+    let expected = if before { 0u64 } else { 1u64 }
+    if read(e+40) != expected || seen.attempts != expected || read(e+48) != 0 { return false }
+    if before { return reply == 0 && !seen.refused }
+    if read(e+16) != 6 { return false }
+    if early { return reply == 0 && seen.refused == (f == 0) }
+    if seen.refused { return false }
+    let late = (f >= 16 && f <= 18) || (f == 21 && index == 10)
+    if f != 0 && !late { return reply == 0 }
+    if reply != 33 || late_refusal(e,e,g) == late { return false }
+    read(e+40) == 1 && read(e+48) == 0
+}
+pub fn main() -> u8 {
+    provide { Native,Java,std.Unsafe } {
+        let e = Native.alloc(1,2048)
+        if e == 0 { return 99 }
+        defer { Native.release(e) }
+        for f in 0..19 {
+            if (f <= 3 || (f >= 6 && f <= 10)) && !run_case(e,f,true,0,0) { return 1+f.to_u8() }
+            if (f <= 5 || f >= 11) && !run_case(e,f,false,0,0) { return 30+f.to_u8() }
+        }
+        let expected = [106u64,107,100,101,102,103,104,105,106,107,100]
+        for i in 0..11 {
+            for k in 0..9 {
+                let value = if k == 8 { 0u64 } else { 100+k }
+                if value != expected[i] {
+                    if i < 3 && !run_case(e,21,true,i,value) { return 60+i.to_u8() }
+                    if !run_case(e,21,false,i,value) { return 70+i.to_u8() }
+                }
+            }
+        }
+        0
+    }
+}
+fn step_name(i: u64) -> str {
+    if i == 0 { return "getMaxMessageSize" }
+    if i == 1 { return "getWireFormatPolicy" }
+    if i == 2 { return "authorizeCommit" }
+    if i == 3 { return "validateCredential" }
+    if i == 4 { return "validateCredentialSuccession" }
+    if i == 5 { return "validateResultingState" }
+    if i == 6 { return "getMaxForwardRatchetDistance" }
+    if i == 7 { return "getOutOfOrderTolerance" }
+    ""
+}
+fn step_signature(i: u64) -> str {
+    if i == 0 || i == 6 || i == 7 { return "()I" }
+    if i == 1 { return "()Lcom/vitorpamplona/mls/group/WireFormatPolicy;" }
+    if i == 2 { return "(Lcom/vitorpamplona/mls/group/GroupView;Ljava/util/List;I)V" }
+    if i == 3 { return "(Lcom/vitorpamplona/mls/tree/Credential;[B)V" }
+    if i == 4 { return "(Lcom/vitorpamplona/mls/tree/Credential;Lcom/vitorpamplona/mls/tree/Credential;)V" }
+    if i == 5 { return "(Ljava/util/List;Ljava/util/List;ILcom/vitorpamplona/mls/group/GroupView;)V" }
+    ""
+}
