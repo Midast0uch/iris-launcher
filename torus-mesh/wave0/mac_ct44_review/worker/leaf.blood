@@ -1,0 +1,12 @@
+namespace kmpstage
+fn settled_leaf(e: u64,b: u64,obj: u64,pending: u64,epoch: u64,index: i32) -> bool needs { Java,std.Unsafe } {
+    if obj == 0 || !matches_state(e,obj,pending,epoch,0,2) { return false }
+    let owner = "com/vitorpamplona/mls/group/MlsGroup"
+    if welcome_int(e,b,obj,owner,"getLeafIndex") != index { return false }
+    let c = lookup(e,b,owner)
+    if c == 0 { return false }
+    let proposals = method(e,b,c,"hasPendingProposals","()Z",false)
+    if proposals == 0 { return false }
+    let queued = Java.boolean(table(e,39),e,obj,proposals,0)
+    !failed(e) && queued == 0
+}

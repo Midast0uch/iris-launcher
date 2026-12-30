@@ -1,0 +1,9 @@
+namespace kmpstage
+fn welcome_int(e: u64,b: u64,obj: u64,owner: str,name: str) -> i32 needs { Java,std.Unsafe } {
+    if obj == 0 { return -1 }
+    let id = method(e,b,lookup(e,b,owner),name,"()I",false)
+    if id == 0 { return -1 }
+    let value = Java.int_value(table(e,51),e,obj,id,0)
+    if failed(e) { return -1 }
+    value
+}

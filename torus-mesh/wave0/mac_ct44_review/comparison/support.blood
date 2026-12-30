@@ -1,0 +1,17 @@
+namespace kmpstage
+fn read(p: u64) -> u64 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u64>(p).read() }
+fn write(p: u64,v: u64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(p).write(v) }
+fn frame(e: u64,b: u64,result: u64) -> u64 needs { Java,std.Unsafe } {
+    invoke(e,b,result,"com/vitorpamplona/mls/messages/CommitResult","getFramedCommitBytes","()[B",[0u64])
+}
+struct RestorePolicy {
+    proxy: u64, denial: u64, seen: u64, receipts: bool
+}
+fn stage_matches(e: u64,b: u64,g: u64,bytes: u64) -> bool needs { Java,std.Unsafe } {
+    let s = invoke(e,b,g,"com/vitorpamplona/mls/group/MlsGroup","saveState","()Lcom/vitorpamplona/mls/group/MlsGroupState;",[0u64])
+    if s == 0 { return false }
+    let staged = invoke(e,b,s,"com/vitorpamplona/mls/group/MlsGroupState","getPendingCommit","()Lcom/vitorpamplona/mls/group/StagedCommitState;",[0u64])
+    if staged == 0 { return false }
+    let result = invoke(e,b,staged,"com/vitorpamplona/mls/group/StagedCommitState","getResult","()Lcom/vitorpamplona/mls/messages/CommitResult;",[0u64])
+    result != 0 && receipt_equal(e,b,frame(e,b,result),bytes)
+}

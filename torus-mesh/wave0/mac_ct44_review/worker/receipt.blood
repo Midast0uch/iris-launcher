@@ -1,0 +1,65 @@
+namespace kmpstage
+
+// Disposable two-member control only. All objects stay in the caller's JNI frame.
+fn receipt_equal(e: u64,b: u64,left: u64,right: u64) -> bool needs { Java,std.Unsafe } {
+    if left == 0 || right == 0 { return false }
+    let size = Java.length(table(e,171),e,left)
+    if failed(e) || size <= 0 { return false }
+    let arrays = lookup(e,b,"java/util/Arrays")
+    let equal = method(e,b,arrays,"equals","([B[B)Z",true)
+    if equal == 0 { return false }
+    write(b+1024,left)
+    write(b+1032,right)
+    let same = Java.boolean(table(e,119),e,arrays,equal,b+1024)
+    !failed(e) && same == 1
+}
+
+// CT-45 two-member fixture. Compare public membership from independently
+// reopened copies. Neither an index nor an account label identifies a key.
+fn receipt_leaf_key(e: u64,b: u64,members: u64,index: u64) -> u64 needs { Java,std.Unsafe } {
+    let entry = invoke(e,b,members,"java/util/List","get","(I)Ljava/lang/Object;",[index])
+    if entry == 0 { return 0 }
+    let number = invoke(e,b,entry,"kotlin/Pair","getFirst","()Ljava/lang/Object;",[0u64])
+    if welcome_int(e,b,number,"java/lang/Integer","intValue") != index.to_i32() { return 0 }
+    let leaf = invoke(e,b,entry,"kotlin/Pair","getSecond","()Ljava/lang/Object;",[0u64])
+    if leaf == 0 { return 0 }
+    invoke(e,b,leaf,"com/vitorpamplona/mls/tree/LeafNode","getSignatureKey","()[B",[0u64])
+}
+
+fn same_receipt_group(e: u64,b: u64,sender: u64,peer: u64,pending: u64,epoch: u64) -> bool needs { Java,std.Unsafe } {
+    if peer == 0 || !matches_state(e,peer,pending,epoch,0,2) { return false }
+    if Java.push(table(e,19),e,96) != 0 { return false }
+    defer { let _ = Java.pop(table(e,20),e,0) }
+    let owner = "com/vitorpamplona/mls/group/MlsGroup"
+    if welcome_int(e,b,sender,owner,"getLeafIndex") != 0 || welcome_int(e,b,peer,owner,"getLeafIndex") != 1 { return false }
+    let left = invoke(e,b,sender,owner,"getGroupId","()[B",[0u64])
+    let right = invoke(e,b,peer,owner,"getGroupId","()[B",[0u64])
+    if !receipt_equal(e,b,left,right) { return false }
+    let a = invoke(e,b,sender,owner,"members","()Ljava/util/List;",[0u64])
+    let z = invoke(e,b,peer,owner,"members","()Ljava/util/List;",[0u64])
+    if welcome_int(e,b,a,"java/util/List","size") != 2 || welcome_int(e,b,z,"java/util/List","size") != 2 { return false }
+    let first_id = 0u64
+    let first_key = 0u64
+    for i in 0..2 {
+        let expected = invoke(e,b,sender,owner,"memberIdentity","(I)[B",[i])
+        let actual = invoke(e,b,peer,owner,"memberIdentity","(I)[B",[i])
+        if !receipt_equal(e,b,expected,actual) { return false }
+        let key = receipt_leaf_key(e,b,a,i)
+        if !receipt_equal(e,b,key,receipt_leaf_key(e,b,z,i)) { return false }
+        if i == 0 {
+            first_id = expected
+            first_key = key
+        } else if !pair_distinct(e,b,first_id,expected) || !pair_distinct(e,b,first_key,key) { return false }
+    }
+    true
+}
+priv fn pair_distinct(e: u64,b: u64,a: u64,z: u64) -> bool needs { Java,std.Unsafe } {
+    if a == 0 || z == 0 { return false }
+    let cls = lookup(e,b,"java/util/Arrays")
+    let id = method(e,b,cls,"equals","([B[B)Z",true)
+    if id == 0 { return false }
+    write(b+1024,a)
+    write(b+1032,z)
+    let same = Java.boolean(table(e,119),e,cls,id,b+1024)
+    !failed(e) && same == 0
+}

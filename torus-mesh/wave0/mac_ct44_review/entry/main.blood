@@ -1,0 +1,46 @@
+namespace kmpstage
+
+// Standalone synthetic dispatch test. There is no file, account or JVM API.
+extern service Native {
+    fn close(handle: u64) -> i32 = "fixture_close"
+    fn last_error() -> u32 = "fixture_error"
+}
+extern service Java {
+    fn sentinel() -> u8 = "fixture_sentinel"
+}
+
+// Test selection is compiled into this harness alone. Never patch the worker.
+fn scenario() -> u8 { 0 }
+
+@export("fixture_close")
+pub fn fixture_close(handle: u64) -> i32 { if handle == 0 { 0 } else { 1 } }
+@export("fixture_error")
+pub fn fixture_error() -> u32 {
+    if scenario() == 5 { return 5 }
+    if scenario() == 6 { return 3 }
+    2
+}
+@export("fixture_sentinel")
+pub fn fixture_sentinel() -> u8 { 241 }
+
+fn worker_role() -> u8 { if scenario() == 1 { 90 } else { 0 } }
+
+fn open_input(name: str) -> u64 {
+    if name == "writer.lock" && scenario() != 2 { return 10 }
+    if name == "decision.bin" && (scenario() == 3 || scenario() == 7) { return 11 }
+    if name == "reply.bin" && (scenario() == 4 || scenario() == 7) { return 12 }
+    18446744073709551615
+}
+
+fn run_provider(mode: str) -> u8 needs { Java } {
+    if mode == "inspect-echo" { return Java.sentinel() }
+    if mode == "inspect-peer" { return 242 }
+    243
+}
+
+pub fn main() -> u8 {
+    provide { Native,Java,std.Unsafe,std.sys.Host } {
+        if fixture_close(0) != 0 || fixture_error() == 0 || fixture_sentinel() != 241 { return 99 }
+        probe()
+    }
+}

@@ -1,0 +1,18 @@
+namespace kmpstage
+fn trial_restore(e: u64,b: u64,encoded: u64,profile: RestorePolicy,expect_pending: bool) -> u64 needs { Java,std.Unsafe } {
+    if encoded == 0 { return 0 }
+    let maker = constant(e,b,"com/vitorpamplona/mls/group/MlsGroup","Companion","Lcom/vitorpamplona/mls/group/MlsGroup\x24Companion;")
+    let codec = constant(e,b,"com/vitorpamplona/mls/group/MlsGroupState","Companion","Lcom/vitorpamplona/mls/group/MlsGroupState\x24Companion;")
+    if maker == 0 || codec == 0 { return 0 }
+    let decoded = invoke(e,b,codec,"com/vitorpamplona/mls/group/MlsGroupState\x24Companion","decodeTls","([B)Lcom/vitorpamplona/mls/group/MlsGroupState;",[encoded])
+    checked_restore(e,b,maker,decoded,profile,expect_pending)
+}
+
+fn stage_matches(e: u64,b: u64,g: u64,bytes: u64) -> bool needs { Java,std.Unsafe } {
+    let s = invoke(e,b,g,"com/vitorpamplona/mls/group/MlsGroup","saveState","()Lcom/vitorpamplona/mls/group/MlsGroupState;",[0u64])
+    if s == 0 { return false }
+    let staged = invoke(e,b,s,"com/vitorpamplona/mls/group/MlsGroupState","getPendingCommit","()Lcom/vitorpamplona/mls/group/StagedCommitState;",[0u64])
+    if staged == 0 { return false }
+    let result = invoke(e,b,staged,"com/vitorpamplona/mls/group/StagedCommitState","getResult","()Lcom/vitorpamplona/mls/messages/CommitResult;",[0u64])
+    result != 0 && receipt_equal(e,b,frame(e,b,result),bytes)
+}

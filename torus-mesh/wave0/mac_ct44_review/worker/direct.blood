@@ -1,0 +1,36 @@
+namespace kmpstage
+
+// Pending commit and pending proposals are separate provider state.
+fn no_proposals(e: u64,b: u64,obj: u64) -> bool needs { Java,std.Unsafe } {
+    let c = lookup(e,b,"com/vitorpamplona/mls/group/MlsGroup")
+    if c == 0 { return false }
+    let id = method(e,b,c,"hasPendingProposals","()Z",false)
+    if id == 0 { return false }
+    let queued = Java.boolean(table(e,39),e,obj,id,0)
+    !failed(e) && queued == 0
+}
+
+// No message processing, direct merge, encryption, persistence or permission.
+fn direct(e: u64,b: u64,p: u64,mode: str,profile: RestorePolicy,pending: u64,epoch: u64) -> u8 needs { Native,Java,std.Unsafe,std.sys.Host } {
+    if profile.receipts || (mode != "inspect-echo" && mode != "inspect-peer") { return 91 }
+    let status = get_record(e,p,"pending.bin")
+    if status != 0 { return status }
+    let encoded = read(p+32)
+    let bytes = read(p+40)
+    if encoded == 0 || bytes == 0 { return 69 }
+    let echo = mode == "inspect-echo"
+    let sender = trial_restore(e,b,encoded,profile,true)
+    let prior = if echo { 0u64 } else { 1u64 }
+    if sender == 0 || !matches_state(e,sender,pending,epoch,1,prior) ||
+        welcome_int(e,b,sender,"com/vitorpamplona/mls/group/MlsGroup","getLeafIndex") != 0 ||
+        !no_proposals(e,b,sender) || !stage_matches(e,b,sender,bytes) { return if echo { 171 } else { 195 } }
+    if echo { return 217 }
+    let other = get_record(e,p,"peer.bin")
+    if other != 0 { return other }
+    if !receipt_equal(e,b,bytes,read(p+40)) { return 209 }
+    let peer = trial_restore(e,b,read(p+32),profile,false)
+    if !settled_leaf(e,b,peer,pending,epoch,1) { return 193 }
+    if !same_receipt_group(e,b,sender,peer,pending,epoch) { return 218 }
+    // Private structural match only. No reply or delivery evidence.
+    229
+}

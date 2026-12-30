@@ -1,0 +1,61 @@
+namespace kmpstage
+
+// Separate Windows lab paths. Never create a lock, decision or reply.
+fn open_input(name: str) -> u64 needs { Native,std.sys.Host } {
+    let path = std.sys.utf8_to_utf16_nul("D:/IRIS/Torus-W0/ct44-direct/state/$name")
+    Native.file(path.view_of(),2147483648,0,0,3,128,0)
+}
+
+fn absent(name: str) -> bool needs { Native,std.sys.Host } {
+    let file = open_input(name)
+    if file == 18446744073709551615 { return Native.last_error() == 2 }
+    let _ = Native.close(file)
+    false
+}
+
+fn probe() -> u8 needs { Native,Java,std.Unsafe,std.sys.Host } {
+    let role = worker_role()
+    if role != 0 { return role }
+    let args = std.os.args()
+    if args.len() != 2 || args[1] != "0" { return 208 }
+    let mode = args[0]
+    if mode == "identity-only" { return 0 }
+    if mode != "inspect-echo" && mode != "inspect-peer" { return 208 }
+    let lock = open_input("writer.lock")
+    if lock == 18446744073709551615 { return 185 }
+    defer { let _ = Native.close(lock) }
+    if !absent("decision.bin") { return 187 }
+    if !absent("reply.bin") { return 191 }
+    run_provider(mode)
+}
+
+fn get_record(e: u64,p: u64,name: str) -> u8 needs { Native,Java,std.Unsafe,std.sys.Host } {
+    let file = open_input(name)
+    if file == 18446744073709551615 { return 184 }
+    defer { let _ = Native.close(file) }
+    write(p+16,0)
+    write(p+24,0)
+    unpack(e,file,p)
+}
+
+fn inspect(e: u64,b: u64,mode: str) -> u8 needs { Native,Java,std.Unsafe,std.sys.Host } {
+    if mode != "inspect-echo" && mode != "inspect-peer" { return 91 }
+    let p = Native.alloc(64,65600)
+    if p == 0 { return 182 }
+    defer {
+        for i in 0..65600 { put(p+i,0) }
+        let _ = Native.release(p)
+    }
+    let c = lookup(e,b,"com/vitorpamplona/mls/group/MlsGroup")
+    if c == 0 { return 188 }
+    let pending = method(e,b,c,"getHasPendingCommit","()Z",false)
+    let epoch = method(e,b,c,"getEpoch","()J",false)
+    if pending == 0 || epoch == 0 { return 188 }
+    let policy = 0u64
+    let denial = 0u64
+    let seen = invoke(e,b,0,"java/util/concurrent/ArrayBlockingQueue","<init>","(I)V",[5u64])
+    let status = quarantine_policy(e,b,false,mut policy,mut denial,seen)
+    if status != 0 { return status }
+    let profile = RestorePolicy { proxy: policy, denial: denial, seen: seen, receipts: false }
+    direct(e,b,p,mode,profile,pending,epoch)
+}

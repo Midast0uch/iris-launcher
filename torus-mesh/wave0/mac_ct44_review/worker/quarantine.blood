@@ -1,0 +1,142 @@
+namespace kmpstage
+
+// Recovery-only policy for the disposable 1.7.0 snapshot. Two getters
+// for restore, plus the journal's frame limit for receipt processing.
+// All other callbacks throw our own denial.
+// No class generation by Torus and no access to private provider internals.
+fn public_method(e: u64,b: u64,c: u64,name: str,sig: str) -> u64 needs { Java,std.Unsafe } {
+    let id = method(e,b,c,name,sig,false)
+    if id == 0 { return 0 }
+    let reflected = Java.reflected(table(e,9),e,c,id,0)
+    if failed(e) { return 0 }
+    reflected
+}
+
+fn bound_handle(e: u64,b: u64,access: u64,values: u64,owner: str,name: str,sig: str) -> u64 needs { Java,std.Unsafe } {
+    let m = public_method(e,b,lookup(e,b,owner),name,sig)
+    if m == 0 { return 0 }
+    let raw = invoke(e,b,access,"java/lang/invoke/MethodHandles\x24Lookup","unreflect","(Ljava/lang/reflect/Method;)Ljava/lang/invoke/MethodHandle;",[m])
+    if raw == 0 { return 0 }
+    invoke(e,b,raw,"java/lang/invoke/MethodHandle","bindTo","(Ljava/lang/Object;)Ljava/lang/invoke/MethodHandle;",[values])
+}
+
+fn ignore_arg(e: u64,b: u64,h: u64,pos: u64,types: u64) -> u64 needs { Java,std.Unsafe } {
+    if h == 0 { return 0 }
+    invoke(e,b,0,"java/lang/invoke/MethodHandles","dropArguments","(Ljava/lang/invoke/MethodHandle;ILjava/util/List;)Ljava/lang/invoke/MethodHandle;",[h,pos,types])
+}
+
+struct RestorePolicy {
+    proxy: u64, denial: u64, seen: u64, receipts: bool
+}
+
+fn denied_by(e: u64,denial: u64) -> bool needs { Java,std.Unsafe } {
+    let caught = Java.exception(table(e,15),e)
+    if caught == 0 { return false }
+    Java.clear(table(e,17),e)
+    Java.instance(table(e,24),e,caught,denial) == 1 && !failed(e)
+}
+
+// CT-42. Probe only the public policy interface. Discard the probes
+// before observing which callbacks the provider actually invokes.
+fn prepare_restore(e: u64,b: u64,p: RestorePolicy) -> bool needs { Java,std.Unsafe } {
+    if p.proxy == 0 || p.denial == 0 || p.seen == 0 { return false }
+    let owner = "com/vitorpamplona/mls/group/MlsGroupPolicy"
+    let iface = lookup(e,b,owner)
+    if iface == 0 { return false }
+    for name in ["getMaxForwardRatchetDistance","getOutOfOrderTolerance"] {
+        if welcome_int(e,b,p.proxy,owner,name) != 2 { return false }
+    }
+    let getter = method(e,b,iface,"getKnownExtensionTypes","()Ljava/util/Set;",false)
+    if getter == 0 { return false }
+    let reply = Java.object(table(e,36),e,p.proxy,getter,0)
+    if !denied_by(e,p.denial) || reply != 0 { return false }
+    let maximum = method(e,b,iface,"getMaxMessageSize","()I",false)
+    if maximum == 0 { return false }
+    let bytes = Java.int_value(table(e,51),e,p.proxy,maximum,0)
+    if p.receipts {
+        if failed(e) || bytes != 8192 { return false }
+    } else if !denied_by(e,p.denial) { return false }
+    let clear = method(e,b,lookup(e,b,"java/util/concurrent/ArrayBlockingQueue"),"clear","()V",false)
+    if clear == 0 { return false }
+    Java.action(table(e,63),e,p.seen,clear,0)
+    !failed(e) && welcome_int(e,b,p.seen,"java/util/concurrent/ArrayBlockingQueue","size") == 0
+}
+
+// The fixture uses one proxy synchronously. The queue counts repeated
+// callbacks and retains their order, including any consumed denials.
+fn observed_restore(e: u64,b: u64,p: RestorePolicy,expect_pending: bool) -> bool needs { Java,std.Unsafe } {
+    let queue = "java/util/concurrent/ArrayBlockingQueue"
+    let pairs = if expect_pending { 2 } else { 1 }
+    if welcome_int(e,b,p.seen,queue,"size") != pairs*2 { return false }
+    let iface = lookup(e,b,"com/vitorpamplona/mls/group/MlsGroupPolicy")
+    let equal = method(e,b,lookup(e,b,"java/lang/reflect/Method"),"equals","(Ljava/lang/Object;)Z",false)
+    if equal == 0 || iface == 0 { return false }
+    for pair in 0..pairs {
+        for name in ["getMaxForwardRatchetDistance","getOutOfOrderTolerance"] {
+            let expected = public_method(e,b,iface,name,"()I")
+            let actual = invoke(e,b,p.seen,queue,"poll","()Ljava/lang/Object;",[0u64])
+            if expected == 0 || actual == 0 { return false }
+            write(b+1024,actual)
+            let same = Java.boolean(table(e,39),e,expected,equal,b+1024)
+            if failed(e) || same != 1 { return false }
+        }
+    }
+    welcome_int(e,b,p.seen,queue,"size") == 0
+}
+
+fn quarantine_policy(e: u64,b: u64,receipts: bool,mut policy: u64,mut denial: u64,seen: u64) -> u8 needs { Java,std.Unsafe } {
+    if seen == 0 { return 160 }
+    let iface = lookup(e,b,"com/vitorpamplona/mls/group/MlsGroupPolicy")
+    let obj = lookup(e,b,"java/lang/Object")
+    let handlers = lookup(e,b,"java/lang/reflect/InvocationHandler")
+    let classes = lookup(e,b,"java/lang/Class")
+    let error = lookup(e,b,"java/lang/SecurityException")
+    if iface == 0 || obj == 0 || handlers == 0 || classes == 0 || error == 0 { return 160 }
+    let forward = public_method(e,b,iface,"getMaxForwardRatchetDistance","()I")
+    let tolerance = public_method(e,b,iface,"getOutOfOrderTolerance","()I")
+    let limit = invoke(e,b,0,"java/lang/Integer","valueOf","(I)Ljava/lang/Integer;",[2u64])
+    if forward == 0 || tolerance == 0 || limit == 0 { return 161 }
+    let values = if receipts {
+        let maximum = public_method(e,b,iface,"getMaxMessageSize","()I")
+        let bytes = invoke(e,b,0,"java/lang/Integer","valueOf","(I)Ljava/lang/Integer;",[8192u64])
+        if maximum == 0 || bytes == 0 { return 161 }
+        invoke(e,b,0,"java/util/Map","of","(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/util/Map;",[forward,limit,tolerance,limit,maximum,bytes])
+    } else {
+        invoke(e,b,0,"java/util/Map","of","(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/util/Map;",[forward,limit,tolerance,limit])
+    }
+    let handles = "java/lang/invoke/MethodHandles"
+    let access = invoke(e,b,0,handles,"publicLookup","()Ljava/lang/invoke/MethodHandles\x24Lookup;",[0u64])
+    if values == 0 || access == 0 { return 162 }
+    let allowed = bound_handle(e,b,access,values,"java/util/Map","containsKey","(Ljava/lang/Object;)Z")
+    let getter = bound_handle(e,b,access,values,"java/util/Map","get","(Ljava/lang/Object;)Ljava/lang/Object;")
+    if allowed == 0 || getter == 0 { return 163 }
+    denial = invoke(e,b,0,"java/lang/SecurityException","<init>","()V",[0u64])
+    let thrower = invoke(e,b,0,handles,"throwException","(Ljava/lang/Class;Ljava/lang/Class;)Ljava/lang/invoke/MethodHandle;",[obj,error])
+    if denial == 0 || thrower == 0 { return 164 }
+    let fail = invoke(e,b,thrower,"java/lang/invoke/MethodHandle","bindTo","(Ljava/lang/Object;)Ljava/lang/invoke/MethodHandle;",[denial])
+    let types = invoke(e,b,0,"java/util/Collections","singletonList","(Ljava/lang/Object;)Ljava/util/List;",[obj])
+    if fail == 0 || types == 0 { return 165 }
+    let reject = ignore_arg(e,b,fail,0,types)
+    if reject == 0 { return 166 }
+    let note = bound_handle(e,b,access,seen,"java/util/concurrent/ArrayBlockingQueue","offer","(Ljava/lang/Object;)Z")
+    if note == 0 { return 167 }
+    let guard_sig = "(Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodHandle;)Ljava/lang/invoke/MethodHandle;"
+    let gate = invoke(e,b,0,handles,"guardWithTest",guard_sig,[allowed,getter,reject])
+    if gate == 0 { return 167 }
+    // Record each request before dispatch, even if the caller
+    // catches a denial. A full queue retains an invalid fifth entry.
+    let tracked = invoke(e,b,0,handles,"guardWithTest",guard_sig,[note,gate,gate])
+    if tracked == 0 { return 167 }
+    let with_proxy = ignore_arg(e,b,tracked,0,types)
+    if with_proxy == 0 { return 167 }
+    let handler = ignore_arg(e,b,with_proxy,2,types)
+    if handler == 0 { return 167 }
+    let callback = invoke(e,b,0,"java/lang/invoke/MethodHandleProxies","asInterfaceInstance","(Ljava/lang/Class;Ljava/lang/invoke/MethodHandle;)Ljava/lang/Object;",[handlers,handler])
+    let loader = invoke(e,b,iface,"java/lang/Class","getClassLoader","()Ljava/lang/ClassLoader;",[0u64])
+    if callback == 0 || loader == 0 { return 168 }
+    let interfaces = Java.object_array(table(e,172),e,1,classes,iface)
+    if failed(e) || interfaces == 0 { return 169 }
+    policy = invoke(e,b,0,"java/lang/reflect/Proxy","newProxyInstance","(Ljava/lang/ClassLoader;[Ljava/lang/Class;Ljava/lang/reflect/InvocationHandler;)Ljava/lang/Object;",[loader,interfaces,callback])
+    if policy == 0 { return 170 }
+    0
+}

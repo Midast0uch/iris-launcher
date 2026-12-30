@@ -1,0 +1,9 @@
+Package {
+    name: "inspect_direct"
+    version: "0.1.0"
+    entry: "kmpstage.main"
+    ffi: Ffi {
+        symbols: ["calloc","free","test_length","test_boolean","test_push","test_pop"]
+        macos: Link { libs: ["System"] }
+    }
+}

@@ -1,0 +1,138 @@
+namespace kmpstage
+
+extern service Native {
+    fn alloc(n: u64,w: u64) -> u64 = "calloc"
+    fn release(p: u64) = "free"
+}
+extern service Java {
+    fn length(slot: u64,e: u64,obj: u64) -> i32 = "test_length"
+    fn boolean(slot: u64,e: u64,obj: u64,method: u64,args: u64) -> u8 = "test_boolean"
+    fn push(slot: u64,e: u64,size: i32) -> i32 = "test_push"
+    fn pop(slot: u64,e: u64,obj: u64) -> u64 = "test_pop"
+}
+
+fn table(e: u64,slot: u64) -> u64 { slot }
+fn failed(e: u64) -> bool { false }
+fn lookup(e: u64,b: u64,name: str) -> u64 { 9 }
+fn method(e: u64,b: u64,c: u64,name: str,sig: str,shared: bool) -> u64 {
+    if name == "equals" && shared { return 1 }
+    if name == "hasPendingProposals" && !shared { return 2 }
+    0
+}
+@export("test_length")
+pub fn length(slot: u64,e: u64,obj: u64) -> i32 {
+    provide { std.Unsafe } {
+        if e == 0 || slot != 171 || obj == 0 { return -1 }
+        let k = read(e)
+        if (k == 24 && obj == 50) || (k == 25 && obj == 80) || (k == 26 && obj == 90) { return 0 }
+        8
+    }
+}
+@export("test_boolean")
+pub fn boolean(slot: u64,e: u64,obj: u64,id: u64,args: u64) -> u8 {
+    provide { std.Unsafe } {
+        if e == 0 { return 0 }
+        if slot == 39 && id == 2 && obj == 1 { return if read(e) == 29 { 1 } else { 0 } }
+        if slot == 39 && id == 2 && obj == 2 { return if read(e) == 13 { 1 } else { 0 } }
+        if slot == 119 && id == 1 && args == e+1024 && read(args) == read(args+8) { 1 } else { 0 }
+    }
+}
+@export("test_push")
+pub fn push(slot: u64,e: u64,size: i32) -> i32 {
+    provide { std.Unsafe } {
+        if e == 0 || slot != 19 || size != 96 || read(e) == 14 { return -1 }
+        write(e+24,read(e+24)+1)
+        0
+    }
+}
+@export("test_pop")
+pub fn pop(slot: u64,e: u64,obj: u64) -> u64 {
+    provide { std.Unsafe } {
+        if e != 0 && slot == 20 { write(e+32,read(e+32)+1) }
+        0
+    }
+}
+fn get_record(e: u64,p: u64,name: str) -> u8 needs { std.Unsafe } {
+    let first = name == "pending.bin"
+    if !first && name != "peer.bin" { return 91 }
+    write(e+8,read(e+8)*10+(if first { 1 } else { 2 }))
+    if (first && read(e) == 1) || (!first && read(e) == 8) { return 184 }
+    write(p+32,if first { 100 } else { 200 })
+    write(p+40,if first && read(e) == 2 { 0 } else if !first && read(e) == 9 { 102 } else { 101 })
+    0
+}
+fn trial_restore(e: u64,b: u64,encoded: u64,p: RestorePolicy,pending: bool) -> u64 needs { std.Unsafe } {
+    let group = encoded/100
+    write(e+16,read(e+16)*10+group)
+    if p.receipts || pending != (group == 1) || (group == 1 && read(e) == 3) ||
+        (group == 2 && read(e) == 10) { return 0 }
+    group
+}
+fn matches_state(e: u64,obj: u64,p: u64,t: u64,want: u8,epoch: u64) -> bool needs { std.Unsafe } {
+    if obj == 1 { return read(e) != 4 && want == 1 && epoch == read(e+56) }
+    obj == 2 && read(e) != 11 && want == 0 && epoch == 2
+}
+fn welcome_int(e: u64,b: u64,obj: u64,owner: str,name: str) -> i32 needs { std.Unsafe } {
+    let k = read(e)
+    if name == "getLeafIndex" {
+        if (obj == 1 && k == 5) || (obj == 2 && k == 12) { return -1 }
+        return obj.to_i32()-1
+    }
+    if name == "size" { return if obj == 42 && k == 16 { 1 } else { 2 } }
+    if name == "intValue" { return if obj == 120 && k == 17 { 1 } else { (obj%10).to_i32() } }
+    -1
+}
+fn invoke(e: u64,b: u64,obj: u64,owner: str,name: str,sig: str,args: [u64]) -> u64 needs { std.Unsafe } {
+    let k = read(e)
+    if name == "saveState" && obj == 1 { return 30 }
+    if name == "getPendingCommit" && obj == 30 { return if k == 6 { 0 } else { 31 } }
+    if name == "getResult" && obj == 31 { return 32 }
+    if name == "getFramedCommitBytes" && obj == 32 { return if k == 7 { 102 } else { 101 } }
+    if name == "getGroupId" { return if obj == 2 && k == 15 { 51 } else { 50 } }
+    if name == "members" { return 40+obj }
+    if name == "memberIdentity" {
+        if obj == 2 && k == 18+args[0] { return 99 }
+        if k == 27 { return 80 }
+        return 80+args[0]
+    }
+    if name == "get" { return 100+(obj-40)*10+args[0] }
+    if name == "getFirst" || name == "getSecond" { return obj }
+    if name == "getSignatureKey" {
+        if obj >= 120 && k == 20+obj%10 { return 99 }
+        if k == 22 { return 0 }
+        if k == 28 { return 90 }
+        return 90+obj%10
+    }
+    0
+}
+fn exercise_case(mode: str,k: u64,status: u8,files: u64,restores: u64) -> bool needs { Native,Java,std.Unsafe,std.sys.Host } {
+    let e = Native.alloc(144,8)
+    if e == 0 { return false }
+    defer { Native.release(e) }
+    write(e,k)
+    write(e+56,if mode == "inspect-echo" { 0 } else { 1 })
+    let p = RestorePolicy { proxy: 1, denial: 2, seen: 3, receipts: k == 23 }
+    let actual = direct(e,e,e+128,mode,p,4,5)
+    actual == status && read(e+8) == files && read(e+16) == restores && read(e+24) == read(e+32)
+}
+pub fn main() -> u8 {
+    provide { Native,Java,std.Unsafe,std.sys.Host } {
+        if length(0,0,0) != -1 || boolean(0,0,0,0,0) != 0 || push(0,0,0) != -1 || pop(0,0,0) != 0 { return 1 }
+        if !exercise_case("inspect-echo",0,217,1,1) || !exercise_case("inspect-peer",0,229,12,12) { return 2 }
+        for mode in ["inspect-echo","inspect-peer"] {
+            if !exercise_case(mode,1,184,1,0) || !exercise_case(mode,2,69,1,0) || !exercise_case(mode,23,91,0,0) { return 3 }
+            if !exercise_case(mode,29,if mode == "inspect-echo" { 171 } else { 195 },1,1) { return 10 }
+            for k in 3..8 {
+                if !exercise_case(mode,k,if mode == "inspect-echo" { 171 } else { 195 },1,1) { return 4 }
+            }
+        }
+        if !exercise_case("inspect-peer",8,184,12,1) || !exercise_case("inspect-peer",9,209,12,1) { return 5 }
+        for k in 10..14 { if !exercise_case("inspect-peer",k,193,12,12) { return 6 } }
+        for k in 14..23 { if !exercise_case("inspect-peer",k,218,12,12) { return 7 } }
+        for k in 24..29 { if !exercise_case("inspect-peer",k,218,12,12) { return 9 } }
+        for mode in ["jreply","kmppolicy","kmpecho","unknown"] {
+            if !exercise_case(mode,0,91,0,0) { return 8 }
+        }
+        0
+    }
+}

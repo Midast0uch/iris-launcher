@@ -1,0 +1,9 @@
+Package {
+    name: "kmpstage"
+    version: "0.1.0"
+    entry: "kmpstage.main"
+    ffi: Ffi {
+        symbols: ["GetLastError","BCryptOpenAlgorithmProvider","BCryptCloseAlgorithmProvider","BCryptHash","CryptUnprotectData","CreateFileW","ReadFile","@indirect","LocalAlloc","LocalFree","CloseHandle","GetCurrentProcess","OpenProcessToken","GetTokenInformation","DeriveAppContainerSidFromAppContainerName","EqualSid","FreeSid","SetDefaultDllDirectories","AddDllDirectory","LoadLibraryExW","GetProcAddress"]
+        windows: Link { libs: ["bcrypt","crypt32","kernel32","advapi32","userenv"] }
+    }
+}

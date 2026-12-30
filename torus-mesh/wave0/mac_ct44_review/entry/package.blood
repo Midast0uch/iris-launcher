@@ -1,0 +1,9 @@
+Package {
+    name: "direct_entry"
+    version: "0.1.0"
+    entry: "kmpstage.main"
+    ffi: Ffi {
+        symbols: ["fixture_close","fixture_error","fixture_sentinel"]
+        macos: Link { libs: ["System"] }
+    }
+}

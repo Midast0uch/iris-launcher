@@ -1,0 +1,13 @@
+namespace kmpstage
+fn checked_restore(e: u64,b: u64,maker: u64,decoded: u64,profile: RestorePolicy,expect_pending: bool) -> u64 needs { Java,std.Unsafe } {
+    if maker == 0 || decoded == 0 || !prepare_restore(e,b,profile) { return 0 }
+    let restored = invoke(e,b,maker,"com/vitorpamplona/mls/group/MlsGroup\x24Companion","restore","(Lcom/vitorpamplona/mls/group/MlsGroupState;Lcom/vitorpamplona/mls/group/MlsGroupPolicy;)Lcom/vitorpamplona/mls/group/MlsGroup;",[decoded,profile.proxy])
+    if restored == 0 || !observed_restore(e,b,profile,expect_pending) { return 0 }
+    let c = lookup(e,b,"com/vitorpamplona/mls/group/MlsGroup")
+    if c == 0 { return 0 }
+    let pending = method(e,b,c,"getHasPendingCommit","()Z",false)
+    if pending == 0 { return 0 }
+    let active = Java.boolean(table(e,39),e,restored,pending,0)
+    if failed(e) || active != (if expect_pending { 1 } else { 0 }) { return 0 }
+    restored
+}
