@@ -115,6 +115,39 @@ fn issue(sha: u64,key: u64,root: str,op: str) -> u8 needs { Lab,RestartCng,std.s
     rc
 }
 
+fn terminal_result(sha: u64,key: u64,order: str,sig: [u8]) -> u8 needs { RestartCng } {
+    if valid_entry(sha,key,1,sig) {
+        if order != outcome(1) { return 44 }
+        return 46
+    }
+    if valid_entry(sha,key,2,sig) {
+        if order != outcome(2) { return 44 }
+        return 47
+    }
+    43
+}
+
+// A separate historical copy can contradict restored pending state.
+// Use the original verifier. Never accept a key supplied by the copy.
+// This read cannot settle the local order or submit a proposal.
+fn compare_pending(sha: u64,key: u64,root: str,claim: [u8]) -> u8 needs { Lab,RestartCng,std.sys.Host } {
+    let dir = "$root\\reference"
+    let h = acquire(dir,"order",false,false)
+    if h == 0 { return 41 }
+    let order = read_all(h)
+    let proof = [0u8;129]
+    let n = read_binary(dir,"proof",mut proof[0..129])
+    if Lab.close(h) == 0 { return 28 }
+    if n == 0 { return 42 }
+    if n != 64 && n != 128 { return 43 }
+    for i in 0..64 { if proof[i] != claim[i] { return 43 } }
+    if n == 64 { return 41 }
+    let result = terminal_result(sha,key,order,proof[64..128])
+    if result == 46 { return 56 }
+    if result == 47 { return 57 }
+    result
+}
+
 fn reconcile(sha: u64,key: u64,root: str,h: u64,op: str) -> u8 needs { Lab,RestartCng,std.sys.Host } {
     let order = read_all(h)
     let b = [0u8;129]
@@ -122,19 +155,12 @@ fn reconcile(sha: u64,key: u64,root: str,h: u64,op: str) -> u8 needs { Lab,Resta
     if n == 0 { return 42 }
     if n != 64 && n != 128 { return 43 }
     if !valid_entry(sha,key,0,b[0..64]) { return 43 }
-    if n == 128 {
-        if valid_entry(sha,key,1,b[64..128]) {
-            if order != outcome(1) { return 44 }
-            return 46
-        }
-        if valid_entry(sha,key,2,b[64..128]) {
-            if order != outcome(2) { return 44 }
-            return 47
-        }
-        return 43
-    }
+    if n == 128 { return terminal_result(sha,key,order,b[64..128]) }
     if order != outcome(0) { return 41 }
-    if op != "caller-head" && op != "destination-head" { return 41 }
+    if op == "caller" || op == "destination" {
+        return compare_pending(sha,key,root,b[0..64])
+    }
+    if op != "caller-head" && op != "destination-head" { return 2 }
     let send = op == "caller-head"
     let box = slot(root,false)
     if box == 0 { return 41 }

@@ -2,6 +2,10 @@
 
 v3.13 · Wave 0 · T0.2.7b · CT-54 Windows control · Recovery held
 
+The [paired restore comparison](paired.md) adds two historical read
+results to the build below. Use the original revision `cee2159` for
+the build 2 hashes. Keep its inputs and measurements separate.
+
 **One action survived when acceptance won. Zero actions occurred when
 closure won.** A delayed request could not change either result after
 the issuer exited. When a crash left the final signature missing, both

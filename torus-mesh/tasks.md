@@ -380,6 +380,10 @@ their owning task. No unrun case counts as a pass.
          every repeat. Rewinding the order allowed repeats. A consistent
          replacement at the same position remained indistinguishable
          under its own binding. No independent custody credit.
+       - [x] [Paired historical outcome comparison](wave0/terminal_lab/paired.md).
+         The Mac retained both outcomes while Windows restored the matching
+         pending copies. Windows distinguished the signed outcomes with
+         matching local references. No live authority or writer exclusion.
        - [ ] CT-54, D103 (AC65). Run the [restart cases](design.md#restart-evidence)
          across an independent restore boundary with every writer participating.
          Start with identical older inputs. Compare a surviving receipt, pending
