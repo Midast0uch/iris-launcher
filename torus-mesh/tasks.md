@@ -403,6 +403,10 @@ their owning task. No unrun case counts as a pass.
          A surviving issuer refused proposals and effects after its local
          order and policy were restored. The signed claim blocked a second
          issuer. No credit for a lost issuer plus missing records.
+       - [x] [Windows history comparison](wave0/history_lab/README.md).
+         A live withdrawal survived a visibility file rewind. A separate
+         cold caller withheld both answers. The same Windows identity
+         could still distinguish the synthetic orders by file length.
        - [ ] CT-54, D104 (AC66). Test identical restored inputs against
          separate permission records. Race both orders. Repeat at the
          actual destination across independent restore and process loss.

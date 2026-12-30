@@ -78,13 +78,50 @@ to 110 bytes. A stopped writer gives no confirmation of durable withdrawal.
 All 650 indexed files rehashed. This includes prior controls and build
 inputs. No production operation, persona key or Vault participated.
 
+## File access and visible metadata
+
+The same Windows identity could distinguish an accepted order from an
+empty one by file length even with both data reads denied. The separate
+test observer made that measurement. It is not an observation of the
+cold program inspecting files. Keep the store outside the caller's
+accessible namespace and test the actual deployed roles separately.
+
+This follow-up used the two pinned executables from revision `7456baf`.
+For each row, make fresh copies for both event states and each reader.
+Keep original inputs and the earlier evidence separate. Use only temporary
+denials on the new fixture copies. Verify listing and both direct opens
+independently under the same test identity. Run a baseline, two reads
+under the condition and one read after releasing it. For the missing
+directory keep it absent through all four reads. Verify restored permissions
+after each temporary access rule and compare all names and hashes.
+
+| Condition during the two reads | Listing | Order data | Visibility data | Historical reader |
+| --- | --- | --- | --- | --- |
+| Directory listing denied only | 5 | 0 | 0 | Returned the correct answer |
+| Inherited data denial on both files | 0 | 5 | 5 | Held |
+| Order data denied only | 0 | 5 | 0 | Held |
+| Visibility data denied only | 0 | 0 | 5 | Held |
+| Exclusive order handle | 0 | 32 | 0 | Held |
+| Exclusive visibility handle | 0 | 0 | 32 | Held |
+| Directory absent | 3 | 3 | 3 | Held |
+
+The probe recorded 0 for success, 5 for access denial, 32 for a sharing
+conflict and 3 for a missing path. A busy handle gives no evidence of a
+policy decision. The historical reader opens known paths directly, so
+blocking enumeration alone left both answers available.
+
+All 56 cold launches returned 33. The historical reader returned 0
+on 28 launches and 33 on 28. All refusals had empty stdout. All 112
+stderr streams were byte-identical. All 608 follow-up files rehashed.
+The order length remained observable for every present directory.
+
 ## Limits
 
 The cold program deliberately has no allowed operation. It cannot qualify
 availability. The separate live setup assumes a fresh synthetic directory.
 It does not authorize recreating an old event. The historical reader is
 still executable separately. No deployment or service isolation follows
-from package separation. File and directory denial, inherited handles,
-observed file access, timing, UI, logs and notifications need separate
+from package separation. Inherited process handles, direct observation
+of caller file access, timing, UI, logs and notifications need separate
 evidence. No second event, fresh grant, independent owner checkpoint or
 cross-device restore was tested here. CT-54 remains open.
