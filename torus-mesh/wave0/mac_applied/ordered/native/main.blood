@@ -1,0 +1,71 @@
+namespace kmpstage
+
+// Synthetic handles only. Each call takes its own six-word queue
+// and the original worker's argument slot at byte offset 1024.
+extern service Java {
+    fn boolean(slot: u64,e: u64,expected: u64,id: u64,args: u64) -> u8 = "fixture_equal"
+    fn buffer(n: u64,width: u64) -> u64 = "calloc"
+    fn release(ptr: u64) = "free"
+}
+
+fn word(p: u64) -> u64 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u64>(p).read() }
+fn write(p: u64,n: u64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(p).write(n) }
+
+@export("fixture_equal")
+pub fn equal(slot: u64,e: u64,expected: u64,id: u64,args: u64) -> u8 {
+    provide { std.Unsafe } {
+        if slot == 39 && id == 9 && args == e+1024 && e != 0 && word(args) == expected { 1 } else { 0 }
+    }
+}
+
+fn table(e: u64,n: u64) -> u64 { n }
+fn failed(e: u64) -> bool { false }
+fn lookup(e: u64,b: u64,name: str) -> u64 { 1 }
+fn method(e: u64,b: u64,c: u64,name: str,sig: str,shared: bool) -> u64 {
+    if name == "equals" && sig == "(Ljava/lang/Object;)Z" && !shared { 9 } else { 0 }
+}
+fn public_method(e: u64,b: u64,c: u64,name: str,sig: str) -> u64 {
+    if sig != "()I" { return 0 }
+    if name == "getMaxForwardRatchetDistance" { return 1 }
+    if name == "getOutOfOrderTolerance" { return 2 }
+    0
+}
+fn welcome_int(e: u64,b: u64,obj: u64,owner: str,name: str) -> i32 needs { std.Unsafe } {
+    if obj != e || name != "size" { return -1 }
+    (word(e)-word(e+8)).to_i32()
+}
+fn invoke(e: u64,b: u64,obj: u64,owner: str,name: str,sig: str,args: [u64]) -> u64 needs { std.Unsafe } {
+    let i = word(e+8)
+    if name != "poll" || sig != "()Ljava/lang/Object;" || obj != e || i >= word(e) || i >= 6 { return 0 }
+    write(e+8,i+1)
+    word(e+16+i*8)
+}
+
+fn check_sequence(n: u64,code: u64,pending: bool) -> bool needs { Java,std.Unsafe } {
+    let p = Java.buffer(129,8)
+    if p == 0 { return false }
+    defer { Java.release(p) }
+    write(p,n)
+    let rest = code
+    for i in 0..n {
+        write(p+16+i*8,rest%4)
+        rest = rest/4
+    }
+    let profile = RestorePolicy { proxy: 1, denial: 2, seen: p, receipts: false }
+    let ok = observed_restore(p,p,profile,pending)
+    // Little-endian base four, 9 is the two entries 1 then 2.
+    ok == (if pending { n == 4 && code == 153 } else { n == 2 && code == 9 })
+}
+
+pub fn main() -> u8 {
+    provide { Java,std.Unsafe } {
+        let limit = 1u64
+        for n in 0..7 {
+            for code in 0..limit {
+                if !check_sequence(n,code,false) || !check_sequence(n,code,true) { return 1 }
+            }
+            limit = limit*4
+        }
+        0
+    }
+}

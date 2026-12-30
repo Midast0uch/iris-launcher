@@ -1,0 +1,9 @@
+Package {
+    name: "restore_order"
+    version: "0.1.0"
+    entry: "kmpstage.main"
+    ffi: Ffi {
+        symbols: ["calloc","free","fixture_equal"]
+        macos: Link { libs: ["System"] }
+    }
+}
