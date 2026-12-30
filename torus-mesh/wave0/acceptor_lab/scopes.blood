@@ -1,0 +1,61 @@
+namespace physical_destination
+
+// Alternate disposable entry point. One unavailable dependency at a time.
+// The lab controller fixes the dependency list before a process starts.
+fn dependency_check(owner: u64,grant: u64,store: u64,b: bool,shared: str,read: bool) -> u8 needs { Lab } {
+    let owner_id = if !b || shared == "owner" { "ownerAB" } else { "ownerB" }
+    let grant_id = if !b || shared == "grant" { "grantAB" } else { "grantB" }
+    let store_id = if !b || shared == "store" { "storeAB" } else { "storeB" }
+    if read_all(owner) != "$owner_id|writer2|current" { return 33 }
+    if read_all(grant) != "$grant_id|writer2|revision3|allow" { return 34 }
+    let state = read_all(store)
+    let initial = if store_id == "storeAB" { "storeAB|A|claim1|pending" } else { "storeB" }
+    if !b {
+        let other = "$initial|B|ownerB|writer2|grantB|revision3|event2|output2|pending"
+        if state == initial || state == other || state == "$other|accepted" { return 27 }
+        return 43
+    }
+    let claim = "|B|$owner_id|writer2|$grant_id|revision3|event2|output2|pending"
+    if state == "$initial$claim|accepted" { return if read { 46 } else { 15 } }
+    if state == "$initial$claim" { return 27 }
+    if state != initial { return 43 }
+    if read { return 41 }
+    if !save(store,claim) || !save(store,"|accepted") { return 29 }
+    16
+}
+
+fn examine(root: str,b: bool,shared: str,read: bool) -> u8 needs { Lab,std.sys.Host } {
+    let names = ["owner","grant","store"]
+    let handles = [0u64;3]
+    let result = 0u8
+    for i in 0..3 {
+        let role = names[i]
+        let prefix = if !b || shared == role { "a" } else { "b" }
+        handles[i] = acquire(root,"$prefix-$role",false,b && !read && i == 2)
+        if handles[i] == 0 {
+            result = if Lab.error() == 32 { 36u8 } else { 42u8 }
+            break
+        }
+    }
+    if result == 0 { result = dependency_check(handles[0],handles[1],handles[2],b,shared,read) }
+    for i in 0..3 {
+        let h = handles[2u64-i]
+        if h != 0 && Lab.close(h) == 0 { result = 28 }
+    }
+    result
+}
+
+pub fn main() -> u8 {
+    provide { Lab,std.sys.Host } {
+        std.sys.Stdio.eprintln("Recovery HELD. Disposable scope comparison only.")
+        let args = std.os.args()
+        let root = root_dir()
+        if args.len() != 1 || root.len == 0 { return 2 }
+        let op = args[0]
+        if op == "read-a" { return examine(root,false,"",true) }
+        if op != "read-b" && op != "submit-b" { return 2 }
+        let shared = read_fixture(root,"binding")
+        if shared != "none" && shared != "owner" && shared != "grant" && shared != "store" { return 31 }
+        examine(root,true,shared,op == "read-b")
+    }
+}

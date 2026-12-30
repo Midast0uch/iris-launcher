@@ -1,0 +1,97 @@
+namespace physical_destination
+
+// Disposable one-event acceptor. Only this process appends to the separate
+// order. The three client records are preconditions, never delivery targets.
+fn check_views(root: str,tx: str,next: bool) -> u8 needs { Lab,std.sys.Host } {
+    let names = ["continuing\\head","east","west"]
+    let labels = ["coordinator","east1","west1"]
+    for i in 0..3 {
+        let label = labels[i]
+        let suffix = if !next { "" } else if i == 0 { "|active" } else { "|excluded" }
+        if !matches(root,names[i],"$tx|$label$suffix") { return 44 }
+    }
+    0
+}
+
+// One fixed decision across paths. A different destination for this event
+// cannot start another claim. Prefixes bind the original signed history,
+// transfer, store incarnation, policy and exact writer generation.
+fn accept(root: str,h: u64,tx: str,op: str) -> u8 needs { Lab,std.sys.Host } {
+    let state = read_all(h)
+    let initial = "$tx|store1|v1"
+    let frozen = "$initial|freeze"
+    let active = "$frozen|v2"
+    let event = "|event3|op3|revision1|outputC"
+    let left = "$event|east1|pending"
+    let right = "$event|west1|pending"
+    let both = "$event|coordinator|pending"
+    let east = "$initial$left"
+    let west = "$initial$right"
+    let next = "$active$both"
+    let read = op.starts_with("read-")
+    let requested = if op.ends_with("-east") { east } else if op.ends_with("-west") { west } else { next }
+    let transfer = op == "freeze" || op == "activate"
+    if state == east || state == west || state == next { return 27 }
+    if state == "$east|accepted" || state == "$west|accepted" || state == "$next|accepted" {
+        if transfer || state != "$requested|accepted" { return 45 }
+        if read { return 46 }
+        return 15
+    }
+    if state != initial && state != frozen && state != active { return 43 }
+    if read { return 41 }
+    if transfer {
+        if op == "freeze" {
+            if state != initial { return 33 }
+            if check_views(root,tx,false) != 0 { return 44 }
+            if !save(h,"|freeze") { return 29 }
+            return 53
+        }
+        if state != frozen { return 33 }
+        if check_views(root,tx,true) != 0 { return 44 }
+        if !save(h,"|v2") { return 29 }
+        return 54
+    }
+    let successor = requested == next
+    if state != (if successor { active } else { initial }) { return 33 }
+    if check_views(root,tx,successor) != 0 { return 44 }
+    if op.starts_with("pause-") && !pause_at(root) { return 39 }
+    if op.starts_with("before-") { return stop(85) }
+    let delta = if successor { both } else if requested == east { left } else { right }
+    if !save(h,delta) { return 29 }
+    if op.starts_with("stop-") { return stop(86) }
+    // This flush is the entire synthetic acceptance. There is no downstream send.
+    if !save(h,"|accepted") { return 29 }
+    if op.starts_with("lost-") { return stop(87) }
+    16
+}
+
+pub fn main() -> u8 {
+    provide { Lab,Receipt,std.sys.Host } {
+        std.sys.Stdio.eprintln("Recovery HELD. Disposable acceptance order only.")
+        let args = std.os.args()
+        let root = root_dir()
+        if args.len() != 1 || root.len == 0 { return 2 }
+        let op = args[0]
+        if op == "go" {
+            if !matches(root,"ready","READY") || !put(root,"go","GO") { return 39 }
+            return 11
+        }
+        let allowed = op == "freeze" || op == "activate"
+        for mode in ["read","submit","before","pause","stop","lost"] {
+            if op == "$mode-east" || op == "$mode-west" || op == "$mode-new" { allowed = true }
+        }
+        if !allowed { return 2 }
+        let base = prior_result("$root\\prior")
+        if base.len == 0 || prior_result("$root\\successor") != base { return 41 }
+        let tx = "$base|freeze|T1|scopeX|writer1-to-writer2|generation2|inventory1:east1,west1"
+        if !matches(root,"approval",tx) { return 31 }
+        let order = acquire("$root\\custody","order",false,!op.starts_with("read-"))
+        if order == 0 {
+            if Lab.error() == 32 { return 36 }
+            return 42
+        }
+        let result = accept(root,order,tx,op)
+        if Lab.close(order) == 0 { return 28 }
+        result
+    }
+}

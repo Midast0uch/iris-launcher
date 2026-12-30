@@ -1,0 +1,79 @@
+namespace physical_destination
+
+// Physical single-event comparison. Pre-provisioning and the exact
+// Windows predecessor comparison belong to the private owner session.
+// This program cannot initialize, replace or truncate a record.
+extern service Mutation {
+    fn append(fd: i32,@ptr bytes: [u8],size: u64) -> i64 = "write"
+    fn control(fd: i32,cmd: i32,...arg: i32) -> i32 = "fcntl"
+    fn stop(code: i32) = "_exit"
+}
+
+fn load_position(fd: i32) -> str needs { Store } {
+    let n = checked_size(fd,false)
+    if n <= 0 || n >= 512 { return "" }
+    let data = [0u8;512]
+    let len = n.to_u64()
+    if Store.read_at(fd,mut data[0..len+1],len+1,0) != n.to_i64() ||
+        checked_size(fd,false) != n { return "" }
+    std.bytes.to_str(data[0..len]) ?? ""
+}
+
+fn persist(fd: i32,delta: [u8],expected: str) -> bool needs { Store,Mutation } {
+    Mutation.append(fd,delta,delta.len) == delta.len.to_i64() &&
+        Mutation.control(fd,51,0) == 0 && load_position(fd) == expected
+}
+
+fn act(fd: i32,origin: str,op: str,read: bool) -> u8 needs { Store,Mutation } {
+    if Store.lock(fd,if read { 5 } else { 6 }) != 0 { return 36 }
+    let state = load_position(fd)
+    let left = "|event3|op3|revision1|outputC|east1|pending"
+    let claim = "$origin$left"
+    if state == claim { return 27 }
+    if state == "$claim|accepted" {
+        if op == "read-west" { return 45 }
+        return if read { 46 } else { 15 }
+    }
+    if state != origin { return 43 }
+    if read { return 41 }
+    if !persist(fd,left,claim) { return 29 }
+    if op == "stop-east" { Mutation.stop(86); return 65 }
+    if !persist(fd,"|accepted","$claim|accepted") { return 29 }
+    if op == "lost-east" { Mutation.stop(87); return 65 }
+    16
+}
+
+fn run(dir: i32,op: str) -> u8 needs { Store,Mutation } {
+    let src = Store.child(dir,c"origin.hk-lab",16777476,0)
+    if src < 0 { return 42 }
+    if Store.lock(src,5) != 0 {
+        if Store.close(src) != 0 { return 28 }
+        return 36
+    }
+    let origin = load_position(src)
+    if Store.close(src) != 0 { return 28 }
+    if !origin.starts_with("HKX1|") || !origin.ends_with("|inventory1:east1,west1|store1|v1") ||
+        origin.len > 440 { return 43 }
+    let read = op.starts_with("read-")
+    let fd = Store.child(dir,c"order.hk-lab",if read { 16777476 } else { 16777486 },0)
+    if fd < 0 { return 42 }
+    let result = act(fd,origin,op,read)
+    if Store.close(fd) != 0 { return 28 }
+    result
+}
+
+pub fn main() -> u8 {
+    provide { Store,Mutation,std.sys.Host } {
+        std.sys.Stdio.eprintln("Recovery HELD. Private order comparison only.")
+        let args = std.os.args()
+        if args.len() != 1 { return 2 }
+        let op = args[0]
+        if op != "read-east" && op != "read-west" && op != "submit-east" &&
+            op != "stop-east" && op != "lost-east" { return 2 }
+        let dir = directory()
+        if dir < 0 { return 20 }
+        let result = run(dir,op)
+        if Store.close(dir) != 0 { return 28 }
+        result
+    }
+}

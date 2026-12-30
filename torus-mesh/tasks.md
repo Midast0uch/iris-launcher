@@ -366,6 +366,11 @@ their owning task. No unrun case counts as a pass.
        - [x] [Mac terminal reader](wave0/evidence/mac-terminal-v3.13.md).
          All nine reported native exits match the retained Windows results.
          No independent custody, current authority or writer exclusion credit.
+       - [x] [Windows retained order comparison](wave0/acceptor_lab/README.md).
+         Across 24 restored client sets the surviving order suppressed
+         every repeat. Rewinding the order allowed repeats. A consistent
+         replacement at the same position remained indistinguishable
+         under its own binding. No independent custody credit.
        - [ ] CT-54, D103 (AC65). Run the [restart cases](design.md#restart-evidence)
          across an independent restore boundary with every writer participating.
          Start with identical older inputs. Compare a surviving receipt, pending
@@ -385,6 +390,10 @@ their owning task. No unrun case counts as a pass.
          set and test both mixed approval and decision pairs. Revoke history
          access between lookup and reply. Compare caller-visible denials
          for present and absent events, including notifications and timing.
+       - [x] [Windows two-scope comparison](wave0/acceptor_lab/scopes.md).
+         Missing or busy writer, grant or store records held dependent
+         work. Independent work completed once and the pending claim
+         and both drafts survived. Local file controls only.
        - [ ] CT-55, D105–D106 (AC67–68). Prove exclusive transfer, loss
          handling, return of a retired writer and upgrade continuity.
          Record each qualified target and each unsupported restore case.
