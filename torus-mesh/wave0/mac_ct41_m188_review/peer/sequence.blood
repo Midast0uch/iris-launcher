@@ -1,0 +1,134 @@
+namespace kmpstage
+
+// Each stage claims its own position once, checks the complete argument
+// array, then advances. Only the caller can arm the post-restore window.
+struct Sequence { iface: u64, state: u64, no: u64, nil: u64, wire: u64, pins: PeerPins }
+
+fn step_name(i: u64) -> str {
+    if i == 0 { return "getMaxMessageSize" }
+    if i == 1 { return "getWireFormatPolicy" }
+    if i == 2 { return "authorizeCommit" }
+    if i == 3 { return "validateCredential" }
+    if i == 4 { return "validateCredentialSuccession" }
+    if i == 5 { return "validateResultingState" }
+    if i == 6 { return "getMaxForwardRatchetDistance" }
+    if i == 7 { return "getOutOfOrderTolerance" }
+    ""
+}
+fn step_signature(i: u64) -> str {
+    if i == 0 || i == 6 || i == 7 { return "()I" }
+    if i == 1 { return "()Lcom/vitorpamplona/mls/group/WireFormatPolicy;" }
+    if i == 2 { return "(Lcom/vitorpamplona/mls/group/GroupView;Ljava/util/List;I)V" }
+    if i == 3 { return "(Lcom/vitorpamplona/mls/tree/Credential;[B)V" }
+    if i == 4 { return "(Lcom/vitorpamplona/mls/tree/Credential;Lcom/vitorpamplona/mls/tree/Credential;)V" }
+    if i == 5 { return "(Ljava/util/List;Ljava/util/List;ILcom/vitorpamplona/mls/group/GroupView;)V" }
+    ""
+}
+fn arity(i: u64) -> u64 {
+    if i == 2 { return 3 }
+    if i == 3 || i == 4 { return 2 }
+    if i == 5 { return 4 }
+    0
+}
+fn argument_test(e: u64,b: u64,g: Gates,p: PeerPins,i: u64,j: u64) -> u64 needs { Java,std.Unsafe } {
+    if i == 3 && j == 1 { return byte_test(e,b,g,p.signing) }
+    if (i == 3 && j == 0) || (i == 4 && j < 2) { return basic_test(e,b,g,p.identity) }
+    if i == 2 && j == 0 { return view_test(e,b,g,p,false) }
+    if i == 5 && j == 0 { return extension_test(e,b,g,false) }
+    if i == 5 && j == 3 { return view_test(e,b,g,p,true) }
+    if (i == 2 || i == 5) && j == 1 { return proposal_test(e,b,g,p) }
+    if (i == 2 || i == 5) && j == 2 { return int_test(e,b,g,0) }
+    0
+}
+fn step_arguments(e: u64,b: u64,g: Gates,s: Sequence,i: u64,finish: u64) -> u64 needs { Java,std.Unsafe } {
+    let n = arity(i)
+    if n == 0 {
+        let absent = unbound(e,b,g.access,"java/util/Objects","isNull","(Ljava/lang/Object;)Z",true)
+        return branch(e,b,absent,pad(e,b,g,finish,1),pad(e,b,g,s.no,1))
+    }
+    let target = pad(e,b,g,finish,n)
+    let reject = pad(e,b,g,s.no,n)
+    for k in 0..n {
+        let j = n-1-k
+        let condition = argument_test(e,b,g,s.pins,i,j)
+        if condition == 0 { return 0 }
+        target = branch(e,b,pad(e,b,g,condition,j),target,reject)
+    }
+    let arrays = lookup(e,b,"[Ljava/lang/Object;")
+    if target == 0 || arrays == 0 { return 0 }
+    let spread = invoke(e,b,target,"java/lang/invoke/MethodHandle","asSpreader","(Ljava/lang/Class;I)Ljava/lang/invoke/MethodHandle;",[arrays,n])
+    let length = invoke(e,b,0,"java/lang/invoke/MethodHandles","arrayLength","(Ljava/lang/Class;)Ljava/lang/invoke/MethodHandle;",[arrays])
+    let size = chain(e,b,adapt(e,b,length,g.unary),int_test(e,b,g,n))
+    let valid = and_test(e,b,g,type_test(e,b,g,arrays),size)
+    branch(e,b,valid,adapt(e,b,spread,g.unary),pad(e,b,g,s.no,1))
+}
+fn wire_policy(e: u64,b: u64) -> u64 needs { Java,std.Unsafe } {
+    let owner = "com/vitorpamplona/mls/group/WireFormatPolicy"
+    let factory = constant(e,b,owner,"Companion","Lcom/vitorpamplona/mls/group/WireFormatPolicy\x24Companion;")
+    if factory == 0 { return 0 }
+    let policy = invoke(e,b,factory,"com/vitorpamplona/mls/group/WireFormatPolicy\x24Companion","getPURE_PLAINTEXT","()Lcom/vitorpamplona/mls/group/WireFormatPolicy;",[0u64])
+    if policy == 0 || !public_only(e,b,policy) { return 0 }
+    policy
+}
+fn step_value(e: u64,b: u64,g: Gates,s: Sequence,i: u64) -> u64 needs { Java,std.Unsafe } {
+    if arity(i) != 0 { return s.nil }
+    let value = if i == 1 { s.wire } else {
+        invoke(e,b,0,"java/lang/Integer","valueOf","(I)Ljava/lang/Integer;",[if i == 0 { 8192u64 } else { 2u64 }])
+    }
+    if value == 0 { return 0 }
+    invoke(e,b,0,"java/lang/invoke/MethodHandles","constant","(Ljava/lang/Class;Ljava/lang/Object;)Ljava/lang/invoke/MethodHandle;",[g.obj,value])
+}
+fn build_step(e: u64,b: u64,g: Gates,s: Sequence,i: u64,start: u64,next: u64,rest: u64) -> u64 needs { Java,std.Unsafe } {
+    if i >= 8 || start == 0 || next == 0 || rest == 0 { return 0 }
+    let busy = fresh(e,b)
+    let expected = public_method(e,b,s.iface,step_name(i),step_signature(i))
+    if busy == 0 || expected == 0 { return 0 }
+    let finish = branch(e,b,consume(e,b,g,s.state,busy,next),step_value(e,b,g,s,i),s.no)
+    let checked = step_arguments(e,b,g,s,i,finish)
+    let same = bound_handle(e,b,g.access,expected,"java/lang/reflect/Method","equals","(Ljava/lang/Object;)Z")
+    let exact = branch(e,b,same,pad(e,b,g,checked,1),pad(e,b,g,s.no,2))
+    branch(e,b,consume(e,b,g,s.state,start,busy),exact,rest)
+}
+fn sequence_graph(e: u64,b: u64,g: Gates,s: Sequence,ready: u64,done: u64) -> u64 needs { Java,std.Unsafe } {
+    let next = done
+    let route = pad(e,b,g,s.no,2)
+    for k in 0..8 {
+        let i = 7-k
+        let start = if i == 0 { ready } else { fresh(e,b) }
+        if start == 0 { return 0 }
+        if Java.push(table(e,19),e,1536) != 0 { let _ = failed(e); return 0 }
+        let step = build_step(e,b,g,s,i,start,next,route)
+        let fault = failed(e)
+        route = Java.pop(table(e,20),e,step)
+        if failed(e) || fault || route == 0 { return 0 }
+        next = start
+    }
+    route
+}
+
+// The mixed mode also sends public handshakes. Require both directions.
+fn public_only(e: u64,b: u64,policy: u64) -> bool needs { Java,std.Unsafe } {
+    let owner = "com/vitorpamplona/mls/group/WireFormatPolicy"
+    let wire = "com/vitorpamplona/mls/framing/WireFormat"
+    let rule = "com/vitorpamplona/mls/group/WireFormatPolicy\x24Incoming"
+    if policy == 0 { return false }
+    let clear = constant(e,b,wire,"PUBLIC_MESSAGE","Lcom/vitorpamplona/mls/framing/WireFormat;")
+    let sealed = constant(e,b,wire,"PRIVATE_MESSAGE","Lcom/vitorpamplona/mls/framing/WireFormat;")
+    let only = constant(e,b,rule,"PUBLIC_ONLY","Lcom/vitorpamplona/mls/group/WireFormatPolicy\x24Incoming;")
+    if clear == 0 || sealed == 0 || only == 0 { return false }
+    let outgoing = invoke(e,b,policy,owner,"getOutgoing","()Lcom/vitorpamplona/mls/framing/WireFormat;",[0u64])
+    let incoming = invoke(e,b,policy,owner,"getIncoming","()Lcom/vitorpamplona/mls/group/WireFormatPolicy\x24Incoming;",[0u64])
+    if outgoing == 0 || incoming == 0 { return false }
+    let sends = Java.instance(table(e,24),e,outgoing,clear)
+    if failed(e) || sends != 1 { return false }
+    let receives = Java.instance(table(e,24),e,incoming,only)
+    if failed(e) || receives != 1 { return false }
+    let accepts = method(e,b,lookup(e,b,owner),"accepts","(Lcom/vitorpamplona/mls/framing/WireFormat;)Z",false)
+    if accepts == 0 { return false }
+    write(b+1024,clear)
+    let allowed = Java.boolean(table(e,39),e,policy,accepts,b+1024)
+    if failed(e) || allowed != 1 { return false }
+    write(b+1024,sealed)
+    let refused = Java.boolean(table(e,39),e,policy,accepts,b+1024)
+    !failed(e) && refused == 0
+}

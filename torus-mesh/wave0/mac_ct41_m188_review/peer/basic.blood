@@ -1,0 +1,26 @@
+namespace kmpstage
+
+// Fixed CT-36 data only. Extension type and outer length belong to the provider.
+fn basic_matches(e: u64,b: u64,data: u64) -> bool needs { Java,std.Unsafe } {
+    if data == 0 { return false }
+    let n = Java.length(table(e,171),e,data)
+    if failed(e) || n != 5 { return false }
+    let expected: [u8] = "\x00\x00\x02\x00\x01"
+    for i in 0..expected.len { put(b+1200+i,255) }
+    Java.byte_region(table(e,200),e,data,0,5,b+1200)
+    if failed(e) { return false }
+    for i in 0..expected.len {
+        if std.ffi.Ptr.from_raw<u8>(b+1200+i).read() != expected[i] { return false }
+    }
+    true
+}
+
+fn basic_data(e: u64,b: u64) -> u64 needs { Java,std.Unsafe } {
+    let data = Java.array(table(e,176),e,5)
+    if failed(e) || data == 0 { return 0 }
+    let fixture: [u8] = "\x00\x00\x02\x00\x01"
+    for i in 0..fixture.len { put(b+1200+i,fixture[i]) }
+    Java.byte_region(table(e,208),e,data,0,5,b+1200)
+    if failed(e) || !basic_matches(e,b,data) { return 0 }
+    data
+}

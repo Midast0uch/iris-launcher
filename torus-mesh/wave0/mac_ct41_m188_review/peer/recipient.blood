@@ -1,0 +1,28 @@
+namespace kmpstage
+
+// This disposable invitation has exactly one intended recipient.
+// Inspect only the public reference. Leave all decryption to the provider.
+fn addressed_once(e: u64,b: u64,data: u64,expected: u64) -> bool needs { Java,std.Unsafe } {
+    if data == 0 || expected == 0 { return false }
+    if Java.push(table(e,19),e,64) != 0 { let _ = failed(e); return false }
+    defer { let _ = Java.pop(table(e,20),e,0) }
+    let outer = "com/vitorpamplona/mls/framing/MlsMessage"
+    let envelope = wire_decode(e,b,data,outer)
+    if welcome_int(e,b,envelope,outer,"getVersion") != 1 { return false }
+    let wire = invoke(e,b,envelope,outer,"getWireFormat","()Lcom/vitorpamplona/mls/framing/WireFormat;",[0u64])
+    if welcome_int(e,b,wire,"com/vitorpamplona/mls/framing/WireFormat","getValue") != 3 { return false }
+    let payload = invoke(e,b,envelope,outer,"getPayload","()[B",[0u64])
+    let owner = "com/vitorpamplona/mls/messages/Welcome"
+    let welcome = wire_decode(e,b,payload,owner)
+    if welcome_int(e,b,welcome,owner,"getCipherSuite") != 1 { return false }
+    let entries = invoke(e,b,welcome,owner,"getSecrets","()Ljava/util/List;",[0u64])
+    if welcome_int(e,b,entries,"java/util/List","size") != 1 { return false }
+    let entry = invoke(e,b,entries,"java/util/List","get","(I)Ljava/lang/Object;",[0u64])
+    let item = "com/vitorpamplona/mls/messages/EncryptedGroupSecrets"
+    let cls = lookup(e,b,item)
+    if entry == 0 || cls == 0 { return false }
+    let typed = Java.instance(table(e,32),e,entry,cls)
+    if failed(e) || typed != 1 { return false }
+    let target = invoke(e,b,entry,item,"getNewMember","()[B",[0u64])
+    receipt_equal(e,b,target,expected)
+}

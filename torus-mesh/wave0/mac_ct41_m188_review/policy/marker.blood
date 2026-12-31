@@ -1,0 +1,25 @@
+namespace kmpstage
+
+// Public per-launch correlation only. The observer owns the expected label.
+fn label_ok(label: str) -> bool {
+    let bytes: [u8] = label
+    if bytes.len != 32 { return false }
+    let used = false
+    for i in 0..32 {
+        let x = bytes[i]
+        if !(x >= 48 && x <= 57) && !(x >= 97 && x <= 102) { return false }
+        if x != 48 { used = true }
+    }
+    used
+}
+
+// One fixed record without a newline. The slot and phase are encoded
+// in the designated result. Do not write a marker on an error path.
+fn finish_observation(slot: u8,decision: u8,status: u8,label: str) -> u8 needs { std.sys.Host } {
+    if slot >= 5 || !label_ok(label) { return 91 }
+    if decision == 0 {
+        if status != 230+slot { return checked_result(slot,status) }
+    } else if decision != 240+slot || status != decision { return 91 }
+    std.sys.Stdio.write_out("HKT1|$label|$status") catch { std.sys.IoError { .. } => return 228 }
+    status
+}

@@ -1,0 +1,271 @@
+namespace kmpstage
+
+// Disposable only. Every predicate has exact type (Object)boolean or ()boolean.
+// Each response returns Object. A zero handle always fails assembly.
+@derive(Copy)
+struct Gates { access: u64, obj: u64, types: u64, unary: u64, predicate: u64 }
+
+fn unbound(e: u64,b: u64,access: u64,owner: str,name: str,sig: str,shared: bool) -> u64 needs { Java,std.Unsafe } {
+    if access == 0 { return 0 }
+    let c = lookup(e,b,owner)
+    let id = method(e,b,c,name,sig,shared)
+    if id == 0 { return 0 }
+    let reflected = Java.reflected(table(e,9),e,c,id,if shared { 1u8 } else { 0u8 })
+    if failed(e) || reflected == 0 { return 0 }
+    invoke(e,b,access,"java/lang/invoke/MethodHandles\x24Lookup","unreflect","(Ljava/lang/reflect/Method;)Ljava/lang/invoke/MethodHandle;",[reflected])
+}
+fn bind_value(e: u64,b: u64,h: u64,value: u64) -> u64 needs { Java,std.Unsafe } {
+    if h == 0 || value == 0 { return 0 }
+    invoke(e,b,h,"java/lang/invoke/MethodHandle","bindTo","(Ljava/lang/Object;)Ljava/lang/invoke/MethodHandle;",[value])
+}
+fn chain(e: u64,b: u64,h: u64,next: u64) -> u64 needs { Java,std.Unsafe } {
+    if h == 0 || next == 0 { return 0 }
+    invoke(e,b,0,"java/lang/invoke/MethodHandles","filterReturnValue","(Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodHandle;)Ljava/lang/invoke/MethodHandle;",[h,next])
+}
+fn adapt(e: u64,b: u64,h: u64,model: u64) -> u64 needs { Java,std.Unsafe } {
+    if h == 0 || model == 0 { return 0 }
+    let cls = "java/lang/invoke/MethodHandle"
+    let t = invoke(e,b,model,cls,"type","()Ljava/lang/invoke/MethodType;",[0u64])
+    if t == 0 { return 0 }
+    invoke(e,b,h,cls,"asType","(Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/MethodHandle;",[t])
+}
+fn branch(e: u64,b: u64,condition: u64,yes: u64,no: u64) -> u64 needs { Java,std.Unsafe } {
+    if condition == 0 || yes == 0 || no == 0 { return 0 }
+    invoke(e,b,0,"java/lang/invoke/MethodHandles","guardWithTest","(Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodHandle;)Ljava/lang/invoke/MethodHandle;",[condition,yes,no])
+}
+fn pad(e: u64,b: u64,g: Gates,h: u64,count: u64) -> u64 needs { Java,std.Unsafe } {
+    let result = h
+    for i in 0..count { result = ignore_arg(e,b,result,0,g.types) }
+    result
+}
+fn type_test(e: u64,b: u64,g: Gates,c: u64) -> u64 needs { Java,std.Unsafe } {
+    if c == 0 { return 0 }
+    bound_handle(e,b,g.access,c,"java/lang/Class","isInstance","(Ljava/lang/Object;)Z")
+}
+fn and_test(e: u64,b: u64,g: Gates,condition: u64,then_test: u64) -> u64 needs { Java,std.Unsafe } {
+    let primitive = constant(e,b,"java/lang/Boolean","TYPE","Ljava/lang/Class;")
+    if primitive == 0 { return 0 }
+    let no = invoke(e,b,0,"java/lang/invoke/MethodHandles","zero","(Ljava/lang/Class;)Ljava/lang/invoke/MethodHandle;",[primitive])
+    branch(e,b,condition,then_test,pad(e,b,g,no,1))
+}
+
+// Private copies are bound before constructing the proxy. No callback
+// value is retained by this graph. Compare every byte on the same call.
+fn byte_test(e: u64,b: u64,g: Gates,expected: u64) -> u64 needs { Java,std.Unsafe } {
+    let equals = unbound(e,b,g.access,"java/util/Arrays","equals","([B[B)Z",true)
+    let pin = private_copy(e,b,expected)
+    let equal = adapt(e,b,bind_value(e,b,equals,pin),g.predicate)
+    and_test(e,b,g,type_test(e,b,g,lookup(e,b,"[B")),equal)
+}
+fn basic_test(e: u64,b: u64,g: Gates,identity: u64) -> u64 needs { Java,std.Unsafe } {
+    let name = "com/vitorpamplona/mls/tree/Credential\x24Basic"
+    let getter = unbound(e,b,g.access,name,"getIdentity","()[B",false)
+    let exact = chain(e,b,adapt(e,b,getter,g.unary),byte_test(e,b,g,identity))
+    and_test(e,b,g,type_test(e,b,g,lookup(e,b,name)),exact)
+}
+fn two_args(e: u64,b: u64,g: Gates) -> u64 needs { Java,std.Unsafe } {
+    let arrays = lookup(e,b,"[Ljava/lang/Object;")
+    if arrays == 0 { return 0 }
+    let size = invoke(e,b,0,"java/lang/invoke/MethodHandles","arrayLength","(Ljava/lang/Class;)Ljava/lang/invoke/MethodHandle;",[arrays])
+    let two = invoke(e,b,0,"java/lang/Integer","valueOf","(I)Ljava/lang/Integer;",[2u64])
+    if two == 0 { return 0 }
+    let equals = bound_handle(e,b,g.access,two,"java/lang/Integer","equals","(Ljava/lang/Object;)Z")
+    and_test(e,b,g,type_test(e,b,g,arrays),chain(e,b,adapt(e,b,size,g.unary),equals))
+}
+fn check_args(e: u64,b: u64,g: Gates,identity: u64,key: u64,yes: u64,no: u64) -> u64 needs { Java,std.Unsafe } {
+    let second = pad(e,b,g,byte_test(e,b,g,key),1)
+    let fallback = pad(e,b,g,no,2)
+    let checked = branch(e,b,second,pad(e,b,g,yes,2),fallback)
+    let both = branch(e,b,basic_test(e,b,g,identity),checked,fallback)
+    let arrays = lookup(e,b,"[Ljava/lang/Object;")
+    if both == 0 || arrays == 0 { return 0 }
+    let spread = invoke(e,b,both,"java/lang/invoke/MethodHandle","asSpreader","(Ljava/lang/Class;I)Ljava/lang/invoke/MethodHandle;",[arrays,2u64])
+    branch(e,b,two_args(e,b,g),adapt(e,b,spread,g.unary),pad(e,b,g,no,1))
+}
+
+// The rejection path permanently consumes the operation before throwing.
+fn consume(e: u64,b: u64,g: Gates,state: u64,old: u64,next: u64) -> u64 needs { Java,std.Unsafe } {
+    let atomic = "java/util/concurrent/atomic/AtomicReference"
+    let cas = bound_handle(e,b,g.access,state,atomic,"compareAndSet","(Ljava/lang/Object;Ljava/lang/Object;)Z")
+    bind_value(e,b,bind_value(e,b,cas,old),next)
+}
+fn rejection(e: u64,b: u64,g: Gates,state: u64,dead: u64,denial: u64) -> u64 needs { Java,std.Unsafe } {
+    let atomic = "java/util/concurrent/atomic/AtomicReference"
+    let change = bound_handle(e,b,g.access,state,atomic,"getAndSet","(Ljava/lang/Object;)Ljava/lang/Object;")
+    let swap = bind_value(e,b,change,dead)
+    let err = lookup(e,b,"java/lang/SecurityException")
+    if err == 0 { return 0 }
+    let raise = invoke(e,b,0,"java/lang/invoke/MethodHandles","throwException","(Ljava/lang/Class;Ljava/lang/Class;)Ljava/lang/invoke/MethodHandle;",[g.obj,err])
+    chain(e,b,swap,pad(e,b,g,bind_value(e,b,raise,denial),1))
+}
+fn remember(e: u64,b: u64,map: u64,item: u64) -> bool needs { Java,std.Unsafe } {
+    if map == 0 || item == 0 { return false }
+    let owner = "java/util/IdentityHashMap"
+    let c = lookup(e,b,owner)
+    let put_id = method(e,b,c,"put","(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",false)
+    let has = method(e,b,c,"containsKey","(Ljava/lang/Object;)Z",false)
+    if put_id == 0 || has == 0 { return false }
+    write(b+1024,item)
+    write(b+1032,item)
+    let previous = Java.object(table(e,36),e,map,put_id,b+1024)
+    if failed(e) || previous != 0 { return false }
+    let ok = Java.boolean(table(e,39),e,map,has,b+1024)
+    !failed(e) && ok == 1
+}
+fn thread_test(e: u64,b: u64,g: Gates) -> u64 needs { Java,std.Unsafe } {
+    let map = "java/util/IdentityHashMap"
+    let threads = invoke(e,b,0,map,"<init>","()V",[0u64])
+    let thread = invoke(e,b,0,"java/lang/Thread","currentThread","()Ljava/lang/Thread;",[0u64])
+    if !remember(e,b,threads,thread) { return 0 }
+    let current = unbound(e,b,g.access,"java/lang/Thread","currentThread","()Ljava/lang/Thread;",true)
+    let same = bound_handle(e,b,g.access,threads,map,"containsKey","(Ljava/lang/Object;)Z")
+    let zero = invoke(e,b,0,"java/lang/invoke/MethodHandles","zero","(Ljava/lang/Class;)Ljava/lang/invoke/MethodHandle;",[g.obj])
+    if zero == 0 { return 0 }
+    chain(e,b,adapt(e,b,current,zero),same)
+}
+fn fresh(e: u64,b: u64) -> u64 needs { Java,std.Unsafe } {
+    invoke(e,b,0,"java/lang/Object","<init>","()V",[0u64])
+}
+@derive(Copy)
+struct TrialGate { state: u64, done: u64, closed: u64, dead: u64, denial: u64, handler: u64, proxy: u64, history: u64, entries: u64 }
+
+// The queue stores only a fixed marker. Never remove it. The last slot
+// records overflow even when an exception is caught outside the handler.
+fn counted(e: u64,b: u64,g: Gates,entries: u64,route: u64,reject: u64) -> u64 needs { Java,std.Unsafe } {
+    let queue = "java/util/concurrent/ArrayBlockingQueue"
+    let offer = bound_handle(e,b,g.access,entries,queue,"offer","(Ljava/lang/Object;)Z")
+    let record = bind_value(e,b,offer,fresh(e,b))
+    let remaining = bound_handle(e,b,g.access,entries,queue,"remainingCapacity","()I")
+    let zero = invoke(e,b,0,"java/lang/Integer","valueOf","(I)Ljava/lang/Integer;",[0u64])
+    if zero == 0 { return 0 }
+    let equal = bound_handle(e,b,g.access,zero,"java/lang/Integer","equals","(Ljava/lang/Object;)Z")
+    let model = invoke(e,b,0,"java/lang/invoke/MethodHandles","zero","(Ljava/lang/Class;)Ljava/lang/invoke/MethodHandle;",[g.obj])
+    let full = chain(e,b,adapt(e,b,remaining,model),equal)
+    branch(e,b,record,branch(e,b,full,reject,route),reject)
+}
+@derive(Copy)
+struct Window { inspected: u64, ready: u64, wire: u64 }
+
+// Prepend one exact zero-argument getter. Claim its position before
+// checking the method. An unexpected call poisons the entire operation.
+fn restore_step(e: u64,b: u64,g: Gates,iface: u64,name: str,state: u64,start: u64,next: u64,no: u64,remaining: u64) -> u64 needs { Java,std.Unsafe } {
+    let busy = fresh(e,b)
+    let expected = public_method(e,b,iface,name,"()I")
+    let two = invoke(e,b,0,"java/lang/Integer","valueOf","(I)Ljava/lang/Integer;",[2u64])
+    if busy == 0 || expected == 0 || two == 0 { return 0 }
+    let value = invoke(e,b,0,"java/lang/invoke/MethodHandles","constant","(Ljava/lang/Class;Ljava/lang/Object;)Ljava/lang/invoke/MethodHandle;",[g.obj,two])
+    let finish = branch(e,b,consume(e,b,g,state,busy,next),value,no)
+    let absent = unbound(e,b,g.access,"java/util/Objects","isNull","(Ljava/lang/Object;)Z",true)
+    let checked = branch(e,b,absent,pad(e,b,g,finish,1),pad(e,b,g,no,1))
+    let same = bound_handle(e,b,g.access,expected,"java/lang/reflect/Method","equals","(Ljava/lang/Object;)Z")
+    let exact = branch(e,b,same,pad(e,b,g,checked,1),pad(e,b,g,no,2))
+    branch(e,b,consume(e,b,g,state,start,busy),exact,remaining)
+}
+fn assemble_route(e: u64,b: u64,p: PeerPins,mode: u64,mut out: TrialGate,mut window: Window) -> bool needs { Java,std.Unsafe } {
+    if mode > 2 || p.identity == 0 || p.signing == 0 { return false }
+    let phased = mode != 0
+    let handles = "java/lang/invoke/MethodHandles"
+    let obj = lookup(e,b,"java/lang/Object")
+    let access = invoke(e,b,0,handles,"publicLookup","()Ljava/lang/invoke/MethodHandles\x24Lookup;",[0u64])
+    if access == 0 || obj == 0 { return false }
+    let types = invoke(e,b,0,"java/util/Collections","singletonList","(Ljava/lang/Object;)Ljava/util/List;",[obj])
+    let unary = invoke(e,b,0,handles,"identity","(Ljava/lang/Class;)Ljava/lang/invoke/MethodHandle;",[obj])
+    let predicate = bound_handle(e,b,access,obj,"java/lang/Class","isInstance","(Ljava/lang/Object;)Z")
+    if types == 0 || unary == 0 || predicate == 0 { return false }
+    let g = Gates { access: access, obj: obj, types: types, unary: unary, predicate: predicate }
+    let ready = fresh(e,b)
+    let busy = fresh(e,b)
+    let done = fresh(e,b)
+    let dead = fresh(e,b)
+    let closed = fresh(e,b)
+    if closed == 0 { return false }
+    let denial = invoke(e,b,0,"java/lang/SecurityException","<init>","()V",[0u64])
+    if ready == 0 || busy == 0 || done == 0 || dead == 0 || denial == 0 { return false }
+    let initial = if phased { fresh(e,b) } else { ready }
+    if initial == 0 { return false }
+    let state = invoke(e,b,0,"java/util/concurrent/atomic/AtomicReference","<init>","(Ljava/lang/Object;)V",[initial])
+    if state == 0 { return false }
+    let fault = denial
+    if mode == 2 {
+        fault = invoke(e,b,0,"java/lang/SecurityException","<init>","()V",[0u64])
+        if fault == 0 { return false }
+        let alias = Java.instance(table(e,24),e,denial,fault)
+        if failed(e) || alias != 0 { return false }
+    }
+    let no = rejection(e,b,g,state,dead,fault)
+    let nothing = invoke(e,b,0,handles,"zero","(Ljava/lang/Class;)Ljava/lang/invoke/MethodHandle;",[obj])
+    let finish = branch(e,b,consume(e,b,g,state,busy,done),nothing,no)
+    let args = check_args(e,b,g,p.identity,p.signing,finish,no)
+    let iface = lookup(e,b,"com/vitorpamplona/mls/group/MlsGroupPolicy")
+    let expected = public_method(e,b,iface,"validateCredential","(Lcom/vitorpamplona/mls/tree/Credential;[B)V")
+    if expected == 0 || args == 0 { return false }
+    let same = bound_handle(e,b,access,expected,"java/lang/reflect/Method","equals","(Ljava/lang/Object;)Z")
+    let by_method = branch(e,b,same,pad(e,b,g,args,1),pad(e,b,g,no,2))
+    let map = "java/util/IdentityHashMap"
+    let proxies = invoke(e,b,0,map,"<init>","()V",[0u64])
+    if proxies == 0 { return false }
+    let known = bound_handle(e,b,access,proxies,map,"containsKey","(Ljava/lang/Object;)Z")
+    let reject = pad(e,b,g,no,3)
+    let dispatch = branch(e,b,consume(e,b,g,state,ready,busy),by_method,pad(e,b,g,no,2))
+    let capacity = 6u64
+    let wire = 0u64
+    if mode == 2 {
+        if p.prior == 0 || p.path == 0 || p.recipient == 0 || (p.proposal != 0) != p.extra { return false }
+        wire = wire_policy(e,b)
+        if wire == 0 { return false }
+        let sequence = Sequence { iface: iface, state: state, no: no, nil: nothing, wire: wire, pins: p }
+        dispatch = sequence_graph(e,b,g,sequence,ready,done)
+        if dispatch == 0 { return false }
+        capacity = 12
+    }
+    if phased {
+        let middle = fresh(e,b)
+        let inspected = fresh(e,b)
+        if middle == 0 || inspected == 0 { return false }
+        if mode == 2 {
+            dispatch = size_refusal(e,b,g,iface,state,inspected,closed,dead,denial,no,dispatch)
+            if dispatch == 0 { return false }
+        }
+        let last = restore_step(e,b,g,iface,"getOutOfOrderTolerance",state,middle,inspected,no,dispatch)
+        dispatch = restore_step(e,b,g,iface,"getMaxForwardRatchetDistance",state,initial,middle,no,last)
+        window = Window { inspected: inspected, ready: ready, wire: wire }
+    }
+    let by_proxy = branch(e,b,known,pad(e,b,g,dispatch,1),reject)
+    let by_owner = branch(e,b,thread_test(e,b,g),by_proxy,reject)
+    let entries = invoke(e,b,0,"java/util/concurrent/ArrayBlockingQueue","<init>","(I)V",[capacity])
+    if entries == 0 { return false }
+    let history = invoke(e,b,0,"java/util/concurrent/ArrayBlockingQueue","<init>","(I)V",[capacity])
+    if history == 0 { return false }
+    let offer = bound_handle(e,b,g.access,history,"java/util/concurrent/ArrayBlockingQueue","offer","(Ljava/lang/Object;)Z")
+    let record = branch(e,b,pad(e,b,g,offer,1),by_owner,reject)
+    let entry = counted(e,b,g,entries,record,reject)
+    let handlers = lookup(e,b,"java/lang/reflect/InvocationHandler")
+    if entry == 0 || handlers == 0 { return false }
+    let handler = invoke(e,b,0,"java/lang/invoke/MethodHandleProxies","asInterfaceInstance","(Ljava/lang/Class;Ljava/lang/invoke/MethodHandle;)Ljava/lang/Object;",[handlers,entry])
+    let proxy = policy_proxy(e,b,iface,handler)
+    if !remember(e,b,proxies,proxy) { return false }
+    out = TrialGate { state: state, done: done, closed: closed, dead: dead, denial: denial, handler: handler, proxy: proxy, history: history, entries: entries }
+    true
+}
+fn policy_proxy(e: u64,b: u64,iface: u64,handler: u64) -> u64 needs { Java,std.Unsafe } {
+    if iface == 0 || handler == 0 { return 0 }
+    let loader = invoke(e,b,iface,"java/lang/Class","getClassLoader","()Ljava/lang/ClassLoader;",[0u64])
+    let classes = lookup(e,b,"java/lang/Class")
+    if loader == 0 || classes == 0 { return 0 }
+    let interfaces = Java.object_array(table(e,172),e,1,classes,iface)
+    if failed(e) || interfaces == 0 { return 0 }
+    invoke(e,b,0,"java/lang/reflect/Proxy","newProxyInstance","(Ljava/lang/ClassLoader;[Ljava/lang/Class;Ljava/lang/reflect/InvocationHandler;)Ljava/lang/Object;",[loader,interfaces,handler])
+}
+// Only the exact closed-window size callback may throw the observed token.
+// Both arms close permanently. Neither can reach an allowed getter.
+fn size_refusal(e: u64,b: u64,g: Gates,iface: u64,state: u64,inspected: u64,closed: u64,dead: u64,denial: u64,no: u64,route: u64) -> u64 needs { Java,std.Unsafe } {
+    let size = public_method(e,b,iface,"getMaxMessageSize","()I")
+    if size == 0 { return 0 }
+    let same = bound_handle(e,b,g.access,size,"java/lang/reflect/Method","equals","(Ljava/lang/Object;)Z")
+    let absent = unbound(e,b,g.access,"java/util/Objects","isNull","(Ljava/lang/Object;)Z",true)
+    let hit = rejection(e,b,g,state,dead,denial)
+    let shape = branch(e,b,absent,pad(e,b,g,hit,1),pad(e,b,g,no,1))
+    let exact = branch(e,b,same,pad(e,b,g,shape,1),pad(e,b,g,no,2))
+    let late = branch(e,b,consume(e,b,g,state,closed,dead),exact,route)
+    branch(e,b,consume(e,b,g,state,inspected,dead),exact,late)
+}

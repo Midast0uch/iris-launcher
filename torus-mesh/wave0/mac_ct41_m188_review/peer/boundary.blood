@@ -1,0 +1,79 @@
+namespace kmpstage
+fn close_gate(e: u64,b: u64,g: TrialGate,expect_done: bool) -> bool needs { Java,std.Unsafe } {
+    if expect_done {
+        let c = lookup(e,b,"java/util/concurrent/atomic/AtomicReference")
+        let id = method(e,b,c,"compareAndSet","(Ljava/lang/Object;Ljava/lang/Object;)Z",false)
+        if id != 0 && g.done != 0 && g.closed != 0 {
+            write(b+1024,g.done)
+            write(b+1032,g.closed)
+            let moved = Java.boolean(table(e,39),e,g.state,id,b+1024)
+            if !failed(e) && moved == 1 { return true }
+        }
+    }
+    let old = invoke(e,b,g.state,"java/util/concurrent/atomic/AtomicReference","getAndSet","(Ljava/lang/Object;)Ljava/lang/Object;",[g.dead])
+    if old == 0 { return false }
+    let matched = Java.instance(table(e,24),e,old,g.dead)
+    !failed(e) && matched == 1 && !expect_done
+}
+fn transition(e: u64,b: u64,g: TrialGate,w: Window) -> u8 needs { Java,std.Unsafe } {
+    let c = lookup(e,b,"java/util/concurrent/atomic/AtomicReference")
+    let id = method(e,b,c,"compareAndSet","(Ljava/lang/Object;Ljava/lang/Object;)Z",false)
+    if id == 0 { return 255 }
+    write(b+1024,w.inspected)
+    write(b+1032,w.ready)
+    let opened = Java.boolean(table(e,39),e,g.state,id,b+1024)
+    if failed(e) { return 255 }
+    if opened == 1 { return 79 }
+    let old = invoke(e,b,g.state,"java/util/concurrent/atomic/AtomicReference","getAndSet","(Ljava/lang/Object;)Ljava/lang/Object;",[g.dead])
+    if old == 0 { return 255 }
+    0
+}
+fn entry_count(e: u64,b: u64,g: TrialGate) -> i32 needs { Java,std.Unsafe } {
+    let c = lookup(e,b,"java/util/concurrent/ArrayBlockingQueue")
+    let id = method(e,b,c,"size","()I",false)
+    if id == 0 || g.entries == 0 { return -1 }
+    let n = Java.int_value(table(e,51),e,g.entries,id,0)
+    if failed(e) { return -1 }
+    n
+}
+
+fn policy_origins(e: u64,b: u64) -> bool needs { Java,std.Unsafe } {
+    let jar = "file:/D:/IRIS/Torus-W0/mls-kmp-170/lib/mls-jvm.jar"
+    let names = ["group/MlsGroupPolicy","group/GroupView","group/WireFormatPolicy","group/WireFormatPolicy\x24Companion","group/WireFormatPolicy\x24Incoming","framing/WireFormat","tree/Credential","tree/Credential\x24Basic","tree/LeafNode","tree/Extension","group/PendingProposal","messages/Proposal","messages/Proposal\x24GroupContextExtensions","group/ProcessedMessage\x24AppliedCommit"]
+    for i in 0..names.len {
+        if Java.push(table(e,19),e,48) != 0 { let _ = failed(e); return false }
+        let name = names[i]
+        let ok = loaded_from(e,b,"com/vitorpamplona/mls/$name",jar)
+        let _ = Java.pop(table(e,20),e,0)
+        if failed(e) || !ok { return false }
+    }
+    true
+}
+
+// Re-read the bounded queue without draining it. Compare reflected method
+// identities against the independently specified observation order.
+fn trace_matches(e: u64,b: u64,g: TrialGate,n: i32) -> bool needs { Java,std.Unsafe } {
+    if n != 2 && n != 3 && n != 10 && n != 11 { return false }
+    if entry_count(e,b,g) != n { return false }
+    if Java.push(table(e,19),e,128) != 0 { let _ = failed(e); return false }
+    defer { let _ = Java.pop(table(e,20),e,0) }
+    let items = invoke(e,b,g.history,"java/util/concurrent/ArrayBlockingQueue","toArray","()[Ljava/lang/Object;",[0u64])
+    if items == 0 { return false }
+    let count = Java.length(table(e,171),e,items)
+    if failed(e) || count != n { return false }
+    let equal = method(e,b,lookup(e,b,"java/lang/reflect/Method"),"equals","(Ljava/lang/Object;)Z",false)
+    let iface = lookup(e,b,"com/vitorpamplona/mls/group/MlsGroupPolicy")
+    if iface == 0 || equal == 0 { return false }
+    let order = [6u64,7,0,1,2,3,4,5,6,7,0]
+    for i in 0..order.len {
+        if i.to_i32() == n { break }
+        let observed = Java.item(table(e,173),e,items,i.to_i32())
+        if failed(e) || observed == 0 { return false }
+        let expected = public_method(e,b,iface,step_name(order[i]),step_signature(order[i]))
+        if observed == 0 || expected == 0 { return false }
+        write(b+1024,observed)
+        let same = Java.boolean(table(e,39),e,expected,equal,b+1024)
+        if failed(e) || same != 1 { return false }
+    }
+    entry_count(e,b,g) == n
+}

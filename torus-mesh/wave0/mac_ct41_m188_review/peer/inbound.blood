@@ -1,0 +1,59 @@
+namespace kmpstage
+
+fn quiet_peer(e: u64,b: u64,g: TrialGate,w: Window) -> bool needs { Java,std.Unsafe } {
+    if !trace_matches(e,b,g,2) || w.inspected == 0 { return false }
+    let state = invoke(e,b,g.state,"java/util/concurrent/atomic/AtomicReference","get","()Ljava/lang/Object;",[0u64])
+    if state == 0 { return false }
+    let same = Java.instance(table(e,24),e,state,w.inspected)
+    !failed(e) && same == 1
+}
+
+// One exact call after method, receiver, frame and state comparisons.
+// Never invoke again for a late check. A size getter probes closure.
+fn inbound_once(e: u64,b: u64,candidate: u64,anchor: u64,joined: u64,original: u64,id: u64,bytes: u64,g: TrialGate,w: Window,early: bool,mut observation: EntryObservation) -> u64 needs { Java,std.Unsafe } {
+    observation.refused = false
+    if observation.attempts != 0 || candidate == 0 || id == 0 || bytes == 0 || !quiet_peer(e,b,g,w) { return 0 }
+    if !take_receiver(e,b,anchor,candidate,joined,original) { return 0 }
+    if !early && transition(e,b,g,w) != 79 { return 0 }
+    if entry_count(e,b,g) != 2 { return 0 }
+    write(b+1024,bytes)
+    observation.attempts = 1
+    let result = Java.object(table(e,36),e,candidate,id,b+1024)
+    if early {
+        let exact = denied_by(e,g.denial)
+        let dead = close_gate(e,b,g,false)
+        observation.refused = exact && dead && result == 0 && trace_matches(e,b,g,3) &&
+            transition(e,b,g,w) == 0 && entry_count(e,b,g) == 3
+        return 0
+    }
+    let threw = failed(e)
+    let complete = close_gate(e,b,g,true)
+    if threw || !complete || result == 0 || !trace_matches(e,b,g,10) { return 0 }
+    result
+}
+
+fn late_refusal(e: u64,b: u64,g: TrialGate) -> bool needs { Java,std.Unsafe } {
+    let iface = lookup(e,b,"com/vitorpamplona/mls/group/MlsGroupPolicy")
+    let size = method(e,b,iface,"getMaxMessageSize","()I",false)
+    if size == 0 || entry_count(e,b,g) != 10 { return false }
+    let _ = Java.int_value(table(e,51),e,g.proxy,size,0)
+    denied_by(e,g.denial) && trace_matches(e,b,g,11) && close_gate(e,b,g,false)
+}
+struct EntryObservation { attempts: u64, refused: bool }
+
+// This slot belongs only to the operation. Never expose it to the proxy.
+fn bind_receiver(e: u64,b: u64,receiver: u64) -> u64 needs { Java,std.Unsafe } {
+    if receiver == 0 || failed(e) { return 0 }
+    invoke(e,b,0,"java/util/concurrent/atomic/AtomicReference","<init>","(Ljava/lang/Object;)V",[receiver])
+}
+fn take_receiver(e: u64,b: u64,anchor: u64,receiver: u64,joined: u64,original: u64) -> bool needs { Java,std.Unsafe } {
+    if anchor == 0 || failed(e) { return false }
+    let actual = invoke(e,b,anchor,"java/util/concurrent/atomic/AtomicReference","getAndSet","(Ljava/lang/Object;)Ljava/lang/Object;",[0u64])
+    if failed(e) || actual == 0 || receiver == 0 || joined == 0 || original == 0 { return false }
+    let matched = Java.instance(table(e,24),e,receiver,actual)
+    if failed(e) || matched != 1 { return false }
+    let peer = Java.instance(table(e,24),e,receiver,joined)
+    if failed(e) || peer != 0 { return false }
+    let sender = Java.instance(table(e,24),e,receiver,original)
+    !failed(e) && sender == 0
+}

@@ -1,0 +1,131 @@
+namespace kmpstage
+
+struct PendingView { raw: u64, framed: u64, proposal: u64, prior: EpochView, next: EpochView }
+
+fn gce_bytes(e: u64,b: u64,proposal: u64) -> u64 needs { Java,std.Unsafe } {
+    let gce = "com/vitorpamplona/mls/messages/Proposal\x24GroupContextExtensions"
+    if !capability_list(e,b,proposal,gce,true) { return 0 }
+    let data = invoke(e,b,proposal,"com/vitorpamplona/mls/messages/Proposal","toTlsBytes","()[B",[0u64])
+    if data == 0 { return 0 }
+    // Inner proposal, excluding the Inline wrapper.
+    let expected: [u8] = "\x00\x07\x08\x00\x03\x05\x00\x00\x02\x00\x01"
+    let n = Java.length(table(e,171),e,data)
+    if failed(e) || n != expected.len.to_i32() { return 0 }
+    for i in 0..expected.len { put(b+1200+i,255) }
+    Java.byte_region(table(e,200),e,data,0,n,b+1200)
+    if failed(e) { return 0 }
+    for i in 0..expected.len {
+        if std.ffi.Ptr.from_raw<u8>(b+1200+i).read() != expected[i] { return 0 }
+    }
+    data
+}
+fn private_copy(e: u64,b: u64,data: u64) -> u64 needs { Java,std.Unsafe } {
+    if data == 0 { return 0 }
+    let copy = pair_copy(e,b,data)
+    if !exact_state(e,b,data,copy) { return 0 }
+    let alias = Java.instance(table(e,24),e,data,copy)
+    if failed(e) || alias != 0 { return 0 }
+    copy
+}
+fn exact_state(e: u64,b: u64,left: u64,right: u64) -> bool needs { Java,std.Unsafe } {
+    if left == 0 || right == 0 { return false }
+    let n = Java.length(table(e,171),e,left)
+    if failed(e) || n <= 0 { return false }
+    let size = Java.length(table(e,171),e,right)
+    if failed(e) || n != size { return false }
+    let c = lookup(e,b,"java/security/MessageDigest")
+    let equal = method(e,b,c,"isEqual","([B[B)Z",true)
+    if equal == 0 { return false }
+    write(b+1024,left)
+    write(b+1032,right)
+    let same = Java.boolean(table(e,119),e,c,equal,b+1024)
+    !failed(e) && same == 1
+}
+fn check_array(e: u64,b: u64,result: u64,getter: str,expected: u64) -> bool needs { Java,std.Unsafe } {
+    if result == 0 || failed(e) { return false }
+    let c = lookup(e,b,"com/vitorpamplona/mls/messages/CommitResult")
+    if c == 0 { return false }
+    let valid = Java.instance(table(e,32),e,result,c)
+    if failed(e) || valid != 1 { return false }
+    let id = method(e,b,c,getter,"()[B",false)
+    if id == 0 { return false }
+    let actual = Java.object(table(e,36),e,result,id,0)
+    if failed(e) { return false }
+    if expected == 0 { return actual == 0 }
+    exact_state(e,b,expected,actual)
+}
+fn local_item(e: u64,b: u64,queue: u64,index: u64) -> u64 needs { Java,std.Unsafe } {
+    let item = invoke(e,b,queue,"java/util/List","get","(I)Ljava/lang/Object;",[index])
+    let pending = "com/vitorpamplona/mls/group/PendingProposal"
+    if !leaf_kind(e,b,item,pending) { return 0 }
+    let c = lookup(e,b,pending)
+    if c == 0 { return 0 }
+    let from = method(e,b,c,"isFrom","(I)Z",false)
+    if from == 0 { return 0 }
+    write(b+1024,0)
+    let member = Java.boolean(table(e,39),e,item,from,b+1024)
+    if failed(e) || member != 1 ||
+        !absent_field(e,b,item,c,"getAuthenticatedContentBytes","()[B") { return 0 }
+    invoke(e,b,item,pending,"getProposal","()Lcom/vitorpamplona/mls/messages/Proposal;",[0u64])
+}
+fn fixed_result(e: u64,b: u64,result: u64,raw: u64,framed: u64) -> bool needs { Java,std.Unsafe } {
+    raw != 0 && framed != 0 &&
+        check_array(e,b,result,"getCommitBytes",raw) &&
+        check_array(e,b,result,"getFramedCommitBytes",framed) &&
+        check_array(e,b,result,"getWelcomeBytes",0) &&
+        check_array(e,b,result,"getGroupInfoBytes",0)
+}
+fn queue_matches(e: u64,b: u64,s: u64,expected: u64,extra: bool) -> bool needs { Java,std.Unsafe } {
+    if s == 0 || (expected != 0) != extra { return false }
+    let items = invoke(e,b,s,"com/vitorpamplona/mls/group/MlsGroupState","getPendingProposals","()Ljava/util/List;",[0u64])
+    if !leaf_kind(e,b,items,"java/util/List") { return false }
+    let count = welcome_int(e,b,items,"java/util/List","size")
+    if !extra { return count == 0 }
+    count == 1 && exact_state(e,b,expected,gce_bytes(e,b,local_item(e,b,items,0)))
+}
+fn pending_matches(e: u64,b: u64,s: u64,p: PendingView) -> bool needs { Java,std.Unsafe } {
+    if s == 0 || !epoch_step(e,b,p.prior,p.next) { return false }
+    if Java.push(table(e,19),e,128) != 0 { let _ = failed(e); return false }
+    defer { let _ = Java.pop(table(e,20),e,0) }
+    if !epoch_matches(e,b,s,0,if p.next.extra { 1 } else { 0 },p.prior) ||
+        !queue_matches(e,b,s,p.proposal,p.next.extra) { return false }
+    let name = "com/vitorpamplona/mls/group/StagedCommitState"
+    let stage = invoke(e,b,s,"com/vitorpamplona/mls/group/MlsGroupState","getPendingCommit","()L$name;",[0u64])
+    if stage == 0 || !expected_long(e,b,stage,name,"getFromEpoch",1) { return false }
+    let result = invoke(e,b,stage,name,"getResult","()Lcom/vitorpamplona/mls/messages/CommitResult;",[0u64])
+    if !fixed_result(e,b,result,p.raw,p.framed) { return false }
+    let after = invoke(e,b,stage,name,"getAfter","()Lcom/vitorpamplona/mls/group/MlsGroupState;",[0u64])
+    epoch_matches(e,b,after,0,-1,p.next)
+}
+fn private_encoding(e: u64,b: u64,state: u64) -> u64 needs { Java,std.Unsafe } {
+    if state == 0 { return 0 }
+    invoke(e,b,state,"com/vitorpamplona/mls/group/MlsGroupState","encodeTls","()[B",[0u64])
+}
+fn checked_encoding(e: u64,b: u64,s: u64,p: PendingView,expected: u64) -> bool needs { Java,std.Unsafe } {
+    pending_matches(e,b,s,p) && exact_state(e,b,expected,private_encoding(e,b,s))
+}
+
+// Observe a new isolated sender object. No merge, staging, processing or dispatch.
+fn reopen_pending(e: u64,b: u64,maker: u64,sender: u64,p: PendingView) -> bool needs { Java,std.Unsafe } {
+    if maker == 0 || sender == 0 || Java.push(table(e,19),e,384) != 0 { let _ = failed(e); return false }
+    defer { let _ = Java.pop(table(e,20),e,0) }
+    let state = group_state(e,b,sender)
+    if !pending_matches(e,b,state,p) { return false }
+    let original = private_copy(e,b,private_encoding(e,b,state))
+    let input = private_copy(e,b,original)
+    if input == 0 { return false }
+    let owner = "com/vitorpamplona/mls/group/MlsGroupState"
+    let codec = "$owner\x24Companion"
+    let factory = constant(e,b,owner,"Companion","L$codec;")
+    if factory == 0 { return false }
+    let decoded = invoke(e,b,factory,codec,"decodeTls","([B)L$owner;",[input])
+    if !checked_encoding(e,b,decoded,p,original) || !exact_state(e,b,original,input) { return false }
+    let restored = locked_restore(e,b,maker,decoded,true)
+    if restored == 0 { return false }
+    let same = Java.instance(table(e,24),e,sender,restored)
+    if failed(e) || same != 0 { return false }
+    checked_encoding(e,b,decoded,p,original) &&
+        checked_encoding(e,b,group_state(e,b,restored),p,original) &&
+        checked_encoding(e,b,group_state(e,b,sender),p,original) &&
+        exact_state(e,b,original,input)
+}

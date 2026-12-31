@@ -1,0 +1,55 @@
+namespace kmpstage
+
+// A fixed diagnostic script. F/T are restore getters, M is message size,
+// O is a private transition, C is the typed synthetic credential callback.
+// Only F T O C can complete. No character represents real permission.
+fn script(mode: u64) -> str {
+    if mode == 0 { return "FTOC" }
+    if mode == 1 { return "TFTOC" }
+    if mode == 2 { return "FFTOC" }
+    if mode == 3 { return "FTTOC" }
+    if mode == 4 { return "CFTOC" }
+    if mode == 5 { return "FCTOC" }
+    if mode == 6 { return "FTCOC" }
+    if mode == 7 { return "FTMOC" }
+    if mode == 8 { return "FTOOC" }
+    if mode == 9 { return "FTOCC" }
+    if mode == 10 { return "OFTOC" }
+    if mode == 11 { return "FOTOC" }
+    if mode == 12 { return "FTOFC" }
+    if mode == 13 { return "FTOMC" }
+    if mode == 14 { return "FT" }
+    if mode == 15 { return "FTO" }
+    if mode == 16 { return "FTOCOC" }
+    if mode == 17 { return "FTFOC" }
+    ""
+}
+
+// Number of permitted actions before the first permanent refusal.
+// Short prefixes are intentionally incomplete.
+fn prefix(mode: u64) -> u64 {
+    if mode == 0 || mode == 9 || mode == 16 { return 4 }
+    if mode == 1 || mode == 4 || mode == 10 { return 0 }
+    if mode == 2 || mode == 5 || mode == 11 { return 1 }
+    if mode == 8 || mode == 12 || mode == 13 || mode == 15 { return 3 }
+    2
+}
+fn observed(mode: u64,index: u64,actual: u8) -> bool {
+    let steps: [u8] = script(mode)
+    if mode >= 18 || index >= steps.len { return false }
+    if index >= prefix(mode) { return actual == 0 }
+    let expected: [u8] = "FTOC"
+    steps[index] == expected[index] && actual == expected[index]
+}
+
+// Independent of accepted prefix. Count attempts, including refused ones.
+// The private transition never enters the proxy. Six is a fault sentinel.
+fn count_matches(mode: u64,through: u64,late: bool,actual: i32) -> bool {
+    let steps: [u8] = script(mode)
+    if mode >= 18 || through > steps.len || (late && through != steps.len) { return false }
+    let expected = if late { 1i32 } else { 0i32 }
+    for i in 0..through {
+        if steps[i] != 79 { expected = expected+1 }
+    }
+    expected < 6 && expected == actual
+}

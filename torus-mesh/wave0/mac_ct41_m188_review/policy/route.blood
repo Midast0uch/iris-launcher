@@ -1,0 +1,24 @@
+namespace kmpstage
+
+// Fixed build slots. Nothing on the command line selects another fixture.
+fn request(slot: u8,command: str,tail: str) -> u8 {
+    if slot >= 5 || tail != "0" { return 91 }
+    let checks = ["check-ct41-policy","check-ct41-ordinary","check-ct41-ordinary-early","check-ct41-basic","check-ct41-basic-early"]
+    let trials = ["hold-ct41-policy","hold-ct41-ordinary","hold-ct41-ordinary-early","hold-ct41-basic","hold-ct41-basic-early"]
+    if command == checks[slot.to_u64()] { return 240+slot }
+    if command == trials[slot.to_u64()] { return 0 }
+    91
+}
+
+// Keep all historical failure codes. Never translate a legacy status
+// into completion. Reject identity codes and wrong-image completions.
+fn checked_result(slot: u8,status: u8) -> u8 {
+    if slot >= 5 || status == 0 { return 229 }
+    if status >= 230 && status != 230+slot { return 229 }
+    status
+}
+
+fn peer_slot(extra: bool,early: bool) -> u8 {
+    if extra { if early { 4 } else { 3 } }
+    else { if early { 2 } else { 1 } }
+}

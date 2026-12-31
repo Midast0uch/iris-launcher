@@ -1,0 +1,113 @@
+namespace kmpstage
+
+// An exception is never evidence of absence.
+fn absent_field(e: u64,b: u64,obj: u64,c: u64,name: str,sig: str) -> bool needs { Java,std.Unsafe } {
+    let id = method(e,b,c,name,sig,false)
+    if id == 0 { return false }
+    let value = Java.object(table(e,36),e,obj,id,0)
+    !failed(e) && value == 0
+}
+fn expected_long(e: u64,b: u64,obj: u64,owner: str,name: str,want: u64) -> bool needs { Java,std.Unsafe } {
+    let id = method(e,b,lookup(e,b,owner),name,"()J",false)
+    if id == 0 { return false }
+    let value = Java.long_value(table(e,54),e,obj,id,0)
+    !failed(e) && value == want
+}
+fn context_hash(e: u64,obj: u64) -> bool needs { Java,std.Unsafe } {
+    if obj == 0 { return false }
+    let n = Java.length(table(e,171),e,obj)
+    !failed(e) && n == 32
+}
+fn capability_list(e: u64,b: u64,obj: u64,owner: str,extra: bool) -> bool needs { Java,std.Unsafe } {
+    if !leaf_kind(e,b,obj,owner) { return false }
+    let list = "java/util/List"
+    let items = invoke(e,b,obj,owner,"getExtensions","()Ljava/util/List;",[0u64])
+    if !leaf_kind(e,b,items,list) { return false }
+    let count = welcome_int(e,b,items,list,"size")
+    if !extra { return count == 0 }
+    if count != 1 { return false }
+    let ext = "com/vitorpamplona/mls/tree/Extension"
+    let item = invoke(e,b,items,list,"get","(I)Ljava/lang/Object;",[0u64])
+    if !leaf_kind(e,b,item,ext) || welcome_int(e,b,item,ext,"getExtensionType") != 3 { return false }
+    let data = invoke(e,b,item,ext,"getExtensionData","()[B",[0u64])
+    basic_matches(e,b,data)
+}
+
+// Public values retained inside the same private trial frame.
+@derive(Copy)
+struct EpochView {
+    group: u64, epoch: u64, extra: bool, tree: u64, digest: u64, transcript: u64, encoded: u64
+}
+fn group_state(e: u64,b: u64,g: u64) -> u64 needs { Java,std.Unsafe } {
+    if g == 0 { return 0 }
+    invoke(e,b,g,"com/vitorpamplona/mls/group/MlsGroup","saveState","()Lcom/vitorpamplona/mls/group/MlsGroupState;",[0u64])
+}
+fn pending_after(e: u64,b: u64,s: u64,prior: u64) -> u64 needs { Java,std.Unsafe } {
+    if s == 0 { return 0 }
+    let name = "com/vitorpamplona/mls/group/StagedCommitState"
+    let stage = invoke(e,b,s,"com/vitorpamplona/mls/group/MlsGroupState","getPendingCommit","()L$name;",[0u64])
+    if stage == 0 || !expected_long(e,b,stage,name,"getFromEpoch",prior) { return 0 }
+    invoke(e,b,stage,name,"getAfter","()Lcom/vitorpamplona/mls/group/MlsGroupState;",[0u64])
+}
+priv fn epoch_field(e: u64,b: u64,ctx: u64,getter: str) -> u64 needs { Java,std.Unsafe } {
+    if ctx == 0 { return 0 }
+    let value = invoke(e,b,ctx,"com/vitorpamplona/mls/messages/GroupContext",getter,"()[B",[0u64])
+    let copy = pair_copy(e,b,value)
+    if copy == 0 || !receipt_equal(e,b,value,copy) { return 0 }
+    let alias = Java.instance(table(e,24),e,value,copy)
+    if failed(e) || alias != 0 { return 0 }
+    copy
+}
+fn epoch_pin(e: u64,b: u64,s: u64,gid: u64,epoch: u64,extra: bool,tree: u64) -> EpochView needs { Java,std.Unsafe } {
+    let ctx = if s == 0 { 0u64 } else {
+        invoke(e,b,s,"com/vitorpamplona/mls/group/MlsGroupState","getGroupContext","()Lcom/vitorpamplona/mls/messages/GroupContext;",[0u64])
+    }
+    EpochView { group: gid, epoch: epoch, extra: extra, tree: tree,
+        digest: epoch_field(e,b,ctx,"getTreeHash"),
+        transcript: epoch_field(e,b,ctx,"getConfirmedTranscriptHash"),
+        encoded: epoch_field(e,b,ctx,"toTlsBytes") }
+}
+
+// Only the epoch-one outer sender may still have a staged transition.
+// Queue size -1 means settled. Otherwise check the expected local queue.
+fn epoch_matches(e: u64,b: u64,s: u64,leaf: i32,queue: i32,p: EpochView) -> bool needs { Java,std.Unsafe } {
+    if s == 0 || p.tree == 0 || p.encoded == 0 || !context_hash(e,p.group) ||
+        !context_hash(e,p.digest) || !context_hash(e,p.transcript) { return false }
+    if (p.epoch != 1 && p.epoch != 2) || (p.epoch == 1 && p.extra) ||
+        (leaf != 0 && leaf != 1) || queue < -1 || queue > 1 ||
+        (queue >= 0 && (leaf != 0 || p.epoch != 1)) { return false }
+    if Java.push(table(e,19),e,96) != 0 { let _ = failed(e); return false }
+    defer { let _ = Java.pop(table(e,20),e,0) }
+    let owner = "com/vitorpamplona/mls/group/MlsGroupState"
+    if welcome_int(e,b,s,owner,"getMyLeafIndex") != leaf || !receipt_equal(e,b,p.tree,state_tree(e,b,s)) { return false }
+    let c = lookup(e,b,owner)
+    let id = method(e,b,c,"getRemovedFromGroup","()Z",false)
+    if id == 0 { return false }
+    let gone = Java.boolean(table(e,39),e,s,id,0)
+    if failed(e) || gone != 0 || !absent_field(e,b,s,c,"getReInitPending","()Lcom/vitorpamplona/mls/messages/Proposal\x24ReInit;") { return false }
+    if queue < 0 {
+        if !absent_field(e,b,s,c,"getPendingCommit","()Lcom/vitorpamplona/mls/group/StagedCommitState;") { return false }
+    } else if pending_after(e,b,s,1) == 0 { return false }
+    let items = invoke(e,b,s,owner,"getPendingProposals","()Ljava/util/List;",[0u64])
+    if items == 0 || welcome_int(e,b,items,"java/util/List","size") != (if queue == 1 { 1 } else { 0 }) { return false }
+    let ctx = invoke(e,b,s,owner,"getGroupContext","()Lcom/vitorpamplona/mls/messages/GroupContext;",[0u64])
+    let name = "com/vitorpamplona/mls/messages/GroupContext"
+    ctx != 0 && expected_long(e,b,ctx,name,"getEpoch",p.epoch) &&
+        welcome_int(e,b,ctx,name,"getVersion") == 1 && welcome_int(e,b,ctx,name,"getCipherSuite") == 1 &&
+        receipt_equal(e,b,p.group,invoke(e,b,ctx,name,"getGroupId","()[B",[0u64])) &&
+        receipt_equal(e,b,p.digest,invoke(e,b,ctx,name,"getTreeHash","()[B",[0u64])) &&
+        receipt_equal(e,b,p.transcript,invoke(e,b,ctx,name,"getConfirmedTranscriptHash","()[B",[0u64])) &&
+        capability_list(e,b,ctx,name,p.extra) &&
+        receipt_equal(e,b,p.encoded,invoke(e,b,ctx,name,"toTlsBytes","()[B",[0u64]))
+}
+fn epoch_step(e: u64,b: u64,prior: EpochView,next: EpochView) -> bool needs { Java,std.Unsafe } {
+    prior.epoch == 1 && !prior.extra && next.epoch == 2 &&
+        receipt_equal(e,b,prior.group,next.group) &&
+        pair_distinct(e,b,prior.tree,next.tree) && pair_distinct(e,b,prior.digest,next.digest) &&
+        pair_distinct(e,b,prior.transcript,next.transcript) && pair_distinct(e,b,prior.encoded,next.encoded)
+}
+fn sender_epochs(e: u64,b: u64,sender: u64,prior: EpochView,next: EpochView) -> bool needs { Java,std.Unsafe } {
+    let s = group_state(e,b,sender)
+    epoch_step(e,b,prior,next) && epoch_matches(e,b,s,0,if next.extra { 1 } else { 0 },prior) &&
+        epoch_matches(e,b,pending_after(e,b,s,1),0,-1,next)
+}

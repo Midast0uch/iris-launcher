@@ -1,0 +1,91 @@
+namespace kmpstage
+
+// Public observations for the two fixed member fixtures only. All tests
+// below take Object and return primitive boolean. Read views synchronously.
+@derive(Copy)
+struct PeerPins { prior: u64, path: u64, recipient: u64, identity: u64, signing: u64, proposal: u64, extra: bool }
+
+fn int_test(e: u64,b: u64,g: Gates,value: u64) -> u64 needs { Java,std.Unsafe } {
+    let boxed = invoke(e,b,0,"java/lang/Integer","valueOf","(I)Ljava/lang/Integer;",[value])
+    if boxed == 0 { return 0 }
+    bound_handle(e,b,g.access,boxed,"java/lang/Integer","equals","(Ljava/lang/Object;)Z")
+}
+fn indexed(e: u64,b: u64,g: Gates,h: u64,index: u64) -> u64 needs { Java,std.Unsafe } {
+    let boxed = invoke(e,b,0,"java/lang/Integer","valueOf","(I)Ljava/lang/Integer;",[index])
+    if h == 0 || boxed == 0 { return 0 }
+    let args = Java.object_array(table(e,172),e,1,g.obj,boxed)
+    if failed(e) || args == 0 { return 0 }
+    invoke(e,b,0,"java/lang/invoke/MethodHandles","insertArguments","(Ljava/lang/invoke/MethodHandle;I[Ljava/lang/Object;)Ljava/lang/invoke/MethodHandle;",[h,1u64,args])
+}
+fn property_test(e: u64,b: u64,g: Gates,owner: str,name: str,sig: str,condition: u64) -> u64 needs { Java,std.Unsafe } {
+    let getter = unbound(e,b,g.access,owner,name,sig,false)
+    chain(e,b,adapt(e,b,getter,g.unary),condition)
+}
+fn typed(e: u64,b: u64,g: Gates,owner: str,condition: u64) -> u64 needs { Java,std.Unsafe } {
+    and_test(e,b,g,type_test(e,b,g,lookup(e,b,owner)),condition)
+}
+fn list_test(e: u64,b: u64,g: Gates,present: bool,item: u64) -> u64 needs { Java,std.Unsafe } {
+    let list = "java/util/List"
+    let size = property_test(e,b,g,list,"size","()I",int_test(e,b,g,if present { 1u64 } else { 0u64 }))
+    if !present { return typed(e,b,g,list,size) }
+    if item == 0 { return 0 }
+    let get = unbound(e,b,g.access,list,"get","(I)Ljava/lang/Object;",false)
+    let first = adapt(e,b,indexed(e,b,g,get,0),g.unary)
+    typed(e,b,g,list,and_test(e,b,g,size,chain(e,b,first,item)))
+}
+fn fixture_array(e: u64,b: u64,data: [u8]) -> u64 needs { Java,std.Unsafe } {
+    if data.len == 0 || data.len > 64 { return 0 }
+    let a = Java.array(table(e,176),e,data.len.to_i32())
+    if failed(e) || a == 0 { return 0 }
+    for i in 0..data.len { put(b+1200+i,data[i]) }
+    Java.byte_region(table(e,208),e,a,0,data.len.to_i32(),b+1200)
+    if failed(e) { return 0 }
+    a
+}
+fn extension_test(e: u64,b: u64,g: Gates,extra: bool) -> u64 needs { Java,std.Unsafe } {
+    if !extra { return list_test(e,b,g,false,0) }
+    let owner = "com/vitorpamplona/mls/tree/Extension"
+    let data: [u8] = "\x00\x00\x02\x00\x01"
+    let pin = byte_test(e,b,g,fixture_array(e,b,data))
+    let kind = property_test(e,b,g,owner,"getExtensionType","()I",int_test(e,b,g,3))
+    let payload = property_test(e,b,g,owner,"getExtensionData","()[B",pin)
+    list_test(e,b,g,true,typed(e,b,g,owner,and_test(e,b,g,kind,payload)))
+}
+fn proposal_test(e: u64,b: u64,g: Gates,p: PeerPins) -> u64 needs { Java,std.Unsafe } {
+    if !p.extra {
+        if p.proposal != 0 { return 0 }
+        return list_test(e,b,g,false,0)
+    }
+    let fixed: [u8] = "\x00\x07\x08\x00\x03\x05\x00\x00\x02\x00\x01"
+    if !exact_state(e,b,p.proposal,fixture_array(e,b,fixed)) { return 0 }
+    let gce = "com/vitorpamplona/mls/messages/Proposal\x24GroupContextExtensions"
+    let inner = property_test(e,b,g,"com/vitorpamplona/mls/messages/Proposal","toTlsBytes","()[B",byte_test(e,b,g,p.proposal))
+    let extensions = property_test(e,b,g,gce,"getExtensions","()Ljava/util/List;",extension_test(e,b,g,true))
+    let change = typed(e,b,g,gce,and_test(e,b,g,inner,extensions))
+    let owner = "com/vitorpamplona/mls/group/PendingProposal"
+    let get = property_test(e,b,g,owner,"getProposal","()Lcom/vitorpamplona/mls/messages/Proposal;",change)
+    let absent = unbound(e,b,g.access,"java/util/Objects","isNull","(Ljava/lang/Object;)Z",true)
+    let auth = property_test(e,b,g,owner,"getAuthenticatedContentBytes","()[B",absent)
+    let from = unbound(e,b,g.access,owner,"isFrom","(I)Z",false)
+    let member = adapt(e,b,indexed(e,b,g,from,0),g.predicate)
+    let item = typed(e,b,g,owner,and_test(e,b,g,member,and_test(e,b,g,auth,get)))
+    list_test(e,b,g,true,item)
+}
+fn view_leaf(e: u64,b: u64,g: Gates,index: u64,pin: u64) -> u64 needs { Java,std.Unsafe } {
+    let leaf = "com/vitorpamplona/mls/tree/LeafNode"
+    let exact = property_test(e,b,g,leaf,"toTlsBytes","()[B",byte_test(e,b,g,pin))
+    let get = unbound(e,b,g.access,"com/vitorpamplona/mls/group/GroupView","leafNode","(I)Lcom/vitorpamplona/mls/tree/LeafNode;",false)
+    chain(e,b,adapt(e,b,indexed(e,b,g,get,index),g.unary),typed(e,b,g,leaf,exact))
+}
+fn view_test(e: u64,b: u64,g: Gates,p: PeerPins,after: bool) -> u64 needs { Java,std.Unsafe } {
+    let owner = "com/vitorpamplona/mls/group/GroupView"
+    let count = property_test(e,b,g,owner,"getLeafCount","()I",int_test(e,b,g,2))
+    let me = property_test(e,b,g,owner,"getMyLeafIndex","()I",int_test(e,b,g,1))
+    let suite = property_test(e,b,g,owner,"getCipherSuite","()I",int_test(e,b,g,1))
+    let extensions = property_test(e,b,g,owner,"getExtensions","()Ljava/util/List;",extension_test(e,b,g,after && p.extra))
+    let first = view_leaf(e,b,g,0,if after { p.path } else { p.prior })
+    let second = view_leaf(e,b,g,1,p.recipient)
+    let leaves = and_test(e,b,g,first,second)
+    let header = and_test(e,b,g,count,and_test(e,b,g,me,suite))
+    typed(e,b,g,owner,and_test(e,b,g,header,and_test(e,b,g,extensions,leaves)))
+}

@@ -1,0 +1,70 @@
+namespace kmpstage
+
+// Decode only the three fixed public types below, using provider readers.
+priv fn wire_decode(e: u64,b: u64,data: u64,owner: str) -> u64 needs { Java,std.Unsafe } {
+    if data == 0 { return 0 }
+    let n = Java.length(table(e,171),e,data)
+    if failed(e) || n <= 0 || n > 49152 { return 0 }
+    let codec = "com/vitorpamplona/mls/codec/TlsReader"
+    let reader = invoke(e,b,0,codec,"<init>","([BII)V",[data,0u64,n.to_u64()])
+    if reader == 0 { return 0 }
+    let companion = "$owner\x24Companion"
+    let maker = constant(e,b,owner,"Companion","L$companion;")
+    if maker == 0 { return 0 }
+    let item = invoke(e,b,maker,companion,"decodeTls","(L$codec;)L$owner;",[reader])
+    if item == 0 || welcome_int(e,b,reader,codec,"getRemaining") != 0 { return 0 }
+    item
+}
+
+priv fn wire_header(e: u64,b: u64,msg: u64,gid: u64) -> bool needs { Java,std.Unsafe } {
+    let owner = "com/vitorpamplona/mls/framing/PublicMessage"
+    let content = invoke(e,b,msg,owner,"getContentType","()Lcom/vitorpamplona/mls/framing/ContentType;",[0u64])
+    if welcome_int(e,b,content,"com/vitorpamplona/mls/framing/ContentType","getValue") != 3 { return false }
+    let group = invoke(e,b,msg,owner,"getGroupId","()[B",[0u64])
+    if !receipt_equal(e,b,gid,group) { return false }
+    let epoch = method(e,b,lookup(e,b,owner),"getEpoch","()J",false)
+    if epoch == 0 { return false }
+    let number = Java.long_value(table(e,54),e,msg,epoch,0)
+    if failed(e) || number != 1 { return false }
+    let aad = invoke(e,b,msg,owner,"getAuthenticatedData","()[B",[0u64])
+    if aad == 0 { return false }
+    let size = Java.length(table(e,171),e,aad)
+    if failed(e) || size != 0 { return false }
+    let sender = invoke(e,b,msg,owner,"getSender","()Lcom/vitorpamplona/mls/framing/Sender;",[0u64])
+    let cls = "com/vitorpamplona/mls/framing/Sender"
+    if welcome_int(e,b,sender,cls,"getLeafIndex") != 0 { return false }
+    let kind = invoke(e,b,sender,cls,"getSenderType","()Lcom/vitorpamplona/mls/framing/SenderType;",[0u64])
+    welcome_int(e,b,kind,"com/vitorpamplona/mls/framing/SenderType","getValue") == 1
+}
+
+// Before processing check the frozen structure. Afterwards also check the applied extension.
+fn wire_matches(e: u64,b: u64,data: u64,gid: u64,extensions: u64,extra: bool,raw: u64,pin: u64) -> bool needs { Java,std.Unsafe } {
+    if Java.push(table(e,19),e,96) != 0 { let _ = failed(e); return false }
+    defer { let _ = Java.pop(table(e,20),e,0) }
+    let outer = "com/vitorpamplona/mls/framing/MlsMessage"
+    let envelope = wire_decode(e,b,data,outer)
+    if welcome_int(e,b,envelope,outer,"getVersion") != 1 { return false }
+    let wire = invoke(e,b,envelope,outer,"getWireFormat","()Lcom/vitorpamplona/mls/framing/WireFormat;",[0u64])
+    if welcome_int(e,b,wire,"com/vitorpamplona/mls/framing/WireFormat","getValue") != 1 { return false }
+    let payload = invoke(e,b,envelope,outer,"getPayload","()[B",[0u64])
+    let public_type = "com/vitorpamplona/mls/framing/PublicMessage"
+    let msg = wire_decode(e,b,payload,public_type)
+    if msg == 0 || !wire_header(e,b,msg,gid) { return false }
+    let content = invoke(e,b,msg,public_type,"getContent","()[B",[0u64])
+    if !receipt_equal(e,b,raw,content) { return false }
+    let owner = "com/vitorpamplona/mls/messages/Commit"
+    let commit = wire_decode(e,b,content,owner)
+    if commit == 0 { return false }
+    let proposals = invoke(e,b,commit,owner,"getProposals","()Ljava/util/List;",[0u64])
+    let count = welcome_int(e,b,proposals,"java/util/List","size")
+    if !extra { return count == 0 && pin == 0 }
+    if count != 1 { return false }
+    let item = invoke(e,b,proposals,"java/util/List","get","(I)Ljava/lang/Object;",[0u64])
+    let inline_type = "com/vitorpamplona/mls/messages/ProposalOrRef\x24Inline"
+    let cls = lookup(e,b,inline_type)
+    if item == 0 || cls == 0 { return false }
+    let inline_item = Java.instance(table(e,32),e,item,cls)
+    if failed(e) || inline_item != 1 { return false }
+    let proposal = invoke(e,b,item,inline_type,"getProposal","()Lcom/vitorpamplona/mls/messages/Proposal;",[0u64])
+    exact_state(e,b,pin,gce_bytes(e,b,proposal)) && (extensions == 0 || applied_change(e,b,proposal,extensions))
+}

@@ -1,0 +1,289 @@
+namespace kmpstage
+
+// Windows x64, disposable CT-41 only. JNI uses the documented function tables.
+extern service Native {
+    fn sha_open(mut h: u64,@ptr algo: [u16],provider: u64,flags: u32) -> i32 = "BCryptOpenAlgorithmProvider"
+    fn sha_close(h: u64,flags: u32) -> i32 = "BCryptCloseAlgorithmProvider"
+    fn sha_hash(h: u64,secret: u64,n: u32,data: u64,len: u32,@ptr mut out: [u8],size: u32) -> i32 = "BCryptHash"
+    fn file(@ptr path: [u16],access: u32,share: u32,security: u64,mode: u32,flags: u32,template: u64) -> u64 = "CreateFileW"
+    fn pipe_read(h: u64,p: u64,n: u32,mut got: u32,overlap: u64) -> i32 = "ReadFile"
+    fn alloc(flags: u32, n: u64) -> u64 = "LocalAlloc"
+    fn release(p: u64) -> u64 = "LocalFree"
+    fn close(h: u64) -> i32 = "CloseHandle"
+    fn process() -> u64 = "GetCurrentProcess"
+    fn token(p: u64, access: u32, mut h: u64) -> i32 = "OpenProcessToken"
+    fn info(h: u64, k: u32, v: u64, n: u32, mut used: u32) -> i32 = "GetTokenInformation"
+    fn derive_role(@ptr name: [u16],mut sid: u64) -> i32 = "DeriveAppContainerSidFromAppContainerName"
+    fn same_role(a: u64,b: u64) -> i32 = "EqualSid"
+    fn free_role(sid: u64) -> u64 = "FreeSid"
+    fn directories(mask: u32) -> i32 = "SetDefaultDllDirectories"
+    fn directory(@ptr name: [u16]) -> u64 = "AddDllDirectory"
+    fn load(@ptr name: [u16],unused: u64,flags: u32) -> u64 = "LoadLibraryExW"
+    fn symbol(module: u64,@ptr name: [u8]) -> u64 = "GetProcAddress"
+}
+
+extern service Java {
+    @indirect fn reflected(fp: u64,e: u64,c: u64,id: u64,is_static: u8) -> u64
+    @indirect fn object_array(fp: u64,e: u64,n: i32,c: u64,initial: u64) -> u64
+    @indirect fn item(fp: u64,e: u64,a: u64,index: i32) -> u64
+    @indirect fn exception(fp: u64,e: u64) -> u64
+    @indirect fn instance(fp: u64,e: u64,obj: u64,c: u64) -> u8
+    @indirect fn int_value(fp: u64,e: u64,c: u64,id: u64,args: u64) -> i32
+    @indirect fn text(fp: u64,e: u64,p: u64) -> u64
+    @indirect fn byte_region(fp: u64,e: u64,a: u64,offset: i32,n: i32,b: u64)
+    @indirect fn length(fp: u64,e: u64,a: u64) -> i32
+    @indirect fn array(fp: u64,e: u64,n: i32) -> u64
+    @indirect fn field(fp: u64,e: u64,a: u64,id: u64) -> u64
+    @indirect fn long_value(fp: u64,e: u64,a: u64,id: u64,args: u64) -> u64
+    @indirect fn boolean(fp: u64,e: u64,c: u64,id: u64,args: u64) -> u8
+    @indirect fn action(fp: u64,e: u64,c: u64,id: u64,args: u64)
+    @indirect fn create(fp: u64,vm: u64,env: u64,args: u64) -> i32
+    @indirect fn destroy(fp: u64,vm: u64) -> i32
+    @indirect fn check(fp: u64,e: u64) -> u8
+    @indirect fn clear(fp: u64,e: u64)
+    @indirect fn find(fp: u64,e: u64,name: u64) -> u64
+    @indirect fn method(fp: u64,e: u64,c: u64,name: u64,signature: u64) -> u64
+    @indirect fn object(fp: u64,e: u64,c: u64,id: u64,args: u64) -> u64
+    @indirect fn push(fp: u64,e: u64,size: i32) -> i32
+    @indirect fn pop(fp: u64,e: u64,result: u64) -> u64
+}
+
+fn read(p: u64) -> u64 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u64>(p).read() }
+fn write(p: u64,v: u64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(p).write(v) }
+fn put(p: u64,v: u8) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u8>(p).write(v) }
+fn table(e: u64,i: u64) -> u64 needs { std.Unsafe } { read(read(e)+i*8) }
+fn cstr(p: u64,t: str) -> u64 needs { std.Unsafe } {
+    let b: [u8] = t
+    assert b.len < 512
+    for i in 0..b.len { put(p+i,b[i]) }
+    put(p+b.len,0)
+    p
+}
+fn failed(e: u64) -> bool needs { Java,std.Unsafe } {
+    if Java.check(table(e,228),e) == 0 { return false }
+    Java.clear(table(e,17),e)
+    true
+}
+fn lookup(e: u64,b: u64,name: str) -> u64 needs { Java,std.Unsafe } {
+    let c = Java.find(table(e,6),e,cstr(b,name))
+    if failed(e) { return 0 }
+    c
+}
+fn method(e: u64,b: u64,c: u64,name: str,sig: str,is_static: bool) -> u64 needs { Java,std.Unsafe } {
+    if c == 0 { return 0 }
+    let id = Java.method(table(e,if is_static { 113 } else { 33 }),e,c,cstr(b,name),cstr(b+512,sig))
+    if failed(e) { return 0 }
+    id
+}
+fn invoke(e: u64,b: u64,receiver: u64,class_name: str,name: str,sig: str,values: [u64]) -> u64 needs { Java,std.Unsafe } {
+    let c = lookup(e,b,class_name)
+    let make = name == "<init>"
+    let shared = receiver == 0 && !make
+    let id = method(e,b,c,name,sig,shared)
+    if id == 0 || values.len > 9 { return 0 }
+    for i in 0..values.len { write(b+1024+i*8,values[i]) }
+    let index = if make { 30u64 } else if shared { 116u64 } else { 36u64 }
+    let obj = Java.object(table(e,index),e,if receiver == 0 { c } else { receiver },id,b+1024)
+    if failed(e) { return 0 }
+    obj
+}
+fn constant(e: u64,b: u64,owner: str,name: str,sig: str) -> u64 needs { Java,std.Unsafe } {
+    let c = lookup(e,b,owner)
+    if c == 0 { return 0 }
+    let id = Java.method(table(e,144),e,c,cstr(b,name),cstr(b+512,sig))
+    if failed(e) || id == 0 { return 0 }
+    let value = Java.field(table(e,145),e,c,id)
+    if failed(e) { return 0 }
+    value
+}
+fn matches_state(e: u64,obj: u64,pending: u64,epoch: u64,want: u8,number: u64) -> bool needs { Java,std.Unsafe } {
+    let active = Java.boolean(table(e,39),e,obj,pending,0)
+    if failed(e) || active != want { return false }
+    let current = Java.long_value(table(e,54),e,obj,epoch,0)
+    !failed(e) && current == number
+}
+
+fn frame(e: u64,b: u64,result: u64) -> u64 needs { Java,std.Unsafe } {
+    invoke(e,b,result,"com/vitorpamplona/mls/messages/CommitResult","getFramedCommitBytes","()[B",[0u64])
+}
+
+// Lock the exact four classpath files against replacement through JVM teardown.
+fn pinned_jar(path: str,expected: str,mut held: u64) -> bool needs { Native,std.sys.Host,std.Unsafe } {
+    let name = std.sys.utf8_to_utf16_nul(path)
+    let file = Native.file(name.view_of(),2147483648,1,0,3,128,0)
+    if file == 18446744073709551615 || file == 0 { return false }
+    held = file
+    verified_jar(file,expected)
+}
+
+fn verified_jar(file: u64,expected: str) -> bool needs { Native,std.Unsafe } {
+    let r = PinResources { data: 0, algorithm: 0 }
+    let valid = check_pin(file,expected,mut r)
+    release_pin(r,valid)
+}
+fn check_pin(file: u64,expected: str,mut r: PinResources) -> bool needs { Native,std.Unsafe } {
+    let data = Native.alloc(64,2097152)
+    if data == 0 { return false }
+    r.data = data
+    let size = 0u32
+    if Native.pipe_read(file,data,2097152,mut size,0) == 0 || size == 0 || size >= 2097152 { return false }
+    let algorithm = std.sys.utf8_to_utf16_nul("SHA256")
+    let provider = 0u64
+    if Native.sha_open(mut provider,algorithm.view_of(),0,0) != 0 { return false }
+    r.algorithm = provider
+    let hash = [0u8;32]
+    if Native.sha_hash(provider,0,0,data,size,mut hash[0..32],32) != 0 { return false }
+    let digits: [u8] = "0123456789ABCDEF"
+    let pin: [u8] = expected
+    if pin.len != 64 { return false }
+    for i in 0..32 {
+        let x = hash[i].to_u64()
+        if digits[x/16] != pin[2*i] || digits[x%16] != pin[2*i+1] { return false }
+    }
+    true
+}
+
+fn loaded_from(e: u64,b: u64,name: str,path: str) -> bool needs { Java,std.Unsafe } {
+    let c = lookup(e,b,name)
+    if c == 0 { return false }
+    let domain = invoke(e,b,c,"java/lang/Class","getProtectionDomain","()Ljava/security/ProtectionDomain;",[0u64])
+    if domain == 0 { return false }
+    let source = invoke(e,b,domain,"java/security/ProtectionDomain","getCodeSource","()Ljava/security/CodeSource;",[0u64])
+    if source == 0 { return false }
+    let url = invoke(e,b,source,"java/security/CodeSource","getLocation","()Ljava/net/URL;",[0u64])
+    if url == 0 { return false }
+    let actual = invoke(e,b,url,"java/net/URL","toExternalForm","()Ljava/lang/String;",[0u64])
+    if actual == 0 { return false }
+    let expected = Java.text(table(e,167),e,cstr(b,path))
+    if failed(e) || expected == 0 { return false }
+    let strings = lookup(e,b,"java/lang/String")
+    let id = method(e,b,strings,"equals","(Ljava/lang/Object;)Z",false)
+    if id == 0 { return false }
+    write(b+1024,expected)
+    let same = Java.boolean(table(e,39),e,actual,id,b+1024)
+    !failed(e) && same == 1
+}
+
+fn sources(e: u64,b: u64) -> bool needs { Java,std.Unsafe } {
+    if !loaded_from(e,b,"com/vitorpamplona/mls/group/MlsGroup","file:/D:/IRIS/Torus-W0/mls-kmp-170/lib/mls-jvm.jar") { return false }
+    if !loaded_from(e,b,"kotlin/Pair","file:/D:/IRIS/Torus-W0/mls-kmp-170/lib/kotlin-stdlib.jar") { return false }
+    if !loaded_from(e,b,"com/vitorpamplona/crypto/curve25519/Ed25519","file:/D:/IRIS/Torus-W0/mls-kmp-170/lib/crypto-jvm.jar") { return false }
+    if !loaded_from(e,b,"org/jetbrains/annotations/NotNull","file:/D:/IRIS/Torus-W0/mls-kmp-170/lib/annotations.jar") { return false }
+    true
+}
+
+// Verify the worker's own fixed Windows role before argument dispatch.
+// This is not an identity check for a remote caller or a Vault grant.
+fn worker_role() -> u8 needs { Native,std.Unsafe } {
+    let r = RoleResources { token: 0, buffer: 0, sid: 0 }
+    let status = check_role(mut r)
+    release_role(r,status)
+}
+fn check_role(mut r: RoleResources) -> u8 needs { Native,std.Unsafe } {
+    let token = 0u64
+    if Native.token(Native.process(),8,mut token) == 0 { return 89 }
+    r.token = token
+    // x64 TOKEN_APPCONTAINER_INFORMATION plus SECURITY_MAX_SID_SIZE.
+    let buf = Native.alloc(64,80)
+    if buf == 0 { return 224 }
+    r.buffer = buf
+    let used = 0u32
+    if Native.info(token,29,buf,4,mut used) == 0 || used != 4 ||
+        std.ffi.Ptr.from_raw<u32>(buf).read() != 1 { return 90 }
+    if Native.info(token,31,buf,80,mut used) == 0 || used < 8 || used > 80 { return 224 }
+    let actual = read(buf)
+    if actual == 0 { return 224 }
+    let name = std.sys.utf8_to_utf16_nul("Torus.W0.Disposable.kmpstage")
+    let expected = 0u64
+    if Native.derive_role(name.view_of(),mut expected) != 0 || expected == 0 { return 224 }
+    r.sid = expected
+    if Native.same_role(actual,expected) == 0 { return 225 }
+    0
+}
+
+fn probe() -> u8 needs { Native,Java,std.Unsafe,std.sys.Host } {
+    let role = worker_role()
+    if role != 0 { return role }
+    let args = std.os.args()
+    if args.len() != 3 || !label_ok(args[2]) { return 91 }
+    let slot = peer_slot(false,true)
+    let decision = request(slot,args[0],args[1])
+    if decision == 91 { return 91 }
+    let status = if decision == 0 { checked_result(slot,run_provider(args[0])) } else { decision }
+    finish_observation(slot,decision,status,args[2])
+}
+
+fn run_provider(mode: str) -> u8 needs { Native,Java,std.Unsafe,std.sys.Host } {
+    let r = TrialResources { jar0: 0, jar1: 0, jar2: 0, jar3: 0, scratch: 0 }
+    let status = pinned_trial(mut r)
+    release_trial(r,status)
+}
+fn pinned_trial(mut r: TrialResources) -> u8 needs { Native,Java,std.Unsafe,std.sys.Host } {
+    let jar0 = pinned_jar("D:/IRIS/Torus-W0/mls-kmp-170/lib/mls-jvm.jar","D67853E9140FC7C85AADF7EFBAA496770525B5F9215E771603DCBD43006A4B79",mut r.jar0)
+    if !jar0 { return 101 }
+    let jar1 = pinned_jar("D:/IRIS/Torus-W0/mls-kmp-170/lib/kotlin-stdlib.jar","BD8250210584CB659847DCE9CDA660F8E9906E5DEF7FBEBCEA93DC6DCB6A88A3",mut r.jar1)
+    if !jar1 { return 102 }
+    let jar2 = pinned_jar("D:/IRIS/Torus-W0/mls-kmp-170/lib/crypto-jvm.jar","4FAC1F9965D88DF5EB61587D2B250C5775A8FC947005D3122BCAAB89B7A48177",mut r.jar2)
+    if !jar2 { return 103 }
+    let jar3 = pinned_jar("D:/IRIS/Torus-W0/mls-kmp-170/lib/annotations.jar","ACE2A10DC8E2D5FD34925ECAC03E4988B2C0F851650C94B8CEF49BA1BD111478",mut r.jar3)
+    if !jar3 { return 104 }
+    let bin = std.sys.utf8_to_utf16_nul("D:\\IRIS\\Torus-W0\\bc-187\\runtime\\bin")
+    let dll = std.sys.utf8_to_utf16_nul("D:\\IRIS\\Torus-W0\\bc-187\\runtime\\bin\\server\\jvm.dll")
+    if Native.directories(3072) == 0 || Native.directory(bin.view_of()) == 0 { return 92 }
+    let lib = Native.load(dll.view_of(),0,3328)
+    if lib == 0 { return 93 }
+    let symbol: [u8] = "JNI_CreateJavaVM\x00"
+    let start = Native.symbol(lib,symbol)
+    if start == 0 { return 94 }
+    let mem = Native.alloc(64,24576)
+    if mem == 0 { return 95 }
+    r.scratch = mem
+    let options = ["-Djava.class.path=D:/IRIS/Torus-W0/mls-kmp-170/lib/mls-jvm.jar;D:/IRIS/Torus-W0/mls-kmp-170/lib/crypto-jvm.jar;D:/IRIS/Torus-W0/mls-kmp-170/lib/kotlin-stdlib.jar;D:/IRIS/Torus-W0/mls-kmp-170/lib/annotations.jar","-Xmx96m","-Xms16m","-XX:+UseSerialGC","-XX:+DisableAttachMechanism","-XX:-UsePerfData","-Xrs","-Xcheck:jni","-XX:ActiveProcessorCount=2"]
+    write(mem+16,65544)
+    for i in 0..9 { write(mem+64+i*16,cstr(mem+256+i*512,options[i])) }
+    put(mem+20,9)
+    write(mem+24,mem+64)
+    if Java.create(start,mem,mem+8,mem+16) != 0 { return 96 }
+    let vm = read(mem)
+    let e = read(mem+8)
+    let result = 97u8
+    if Java.push(table(e,19),e,300) == 0 {
+        result = if !sources(e,mem+5120) || !policy_origins(e,mem+5120) { 105u8 } else { welcome_trial(e,mem+5120,false,true,false,"early") }
+        let trial_error = failed(e)
+        let retained = Java.pop(table(e,20),e,0)
+        let pop_error = failed(e)
+        if trial_error || pop_error || retained != 0 { result = 141 }
+    } else { let _ = failed(e) }
+    if Java.destroy(table(vm,3),vm) != 0 { return 98 }
+    result
+}
+
+pub fn main() -> u8 {
+    provide { Native,std.Unsafe,std.sys.Host } { provide { Java } { probe() } }
+}
+struct RoleResources { token: u64, buffer: u64, sid: u64 }
+struct PinResources { data: u64, algorithm: u64 }
+struct TrialResources { jar0: u64, jar1: u64, jar2: u64, jar3: u64, scratch: u64 }
+
+fn release_role(r: RoleResources,status: u8) -> u8 needs { Native } {
+    let clean = true
+    if r.sid != 0 && Native.free_role(r.sid) != 0 { clean = false }
+    if r.buffer != 0 && Native.release(r.buffer) != 0 { clean = false }
+    if r.token != 0 && Native.close(r.token) == 0 { clean = false }
+    if clean { status } else { 226 }
+}
+fn release_pin(r: PinResources,verified: bool) -> bool needs { Native } {
+    let clean = true
+    if r.algorithm != 0 && Native.sha_close(r.algorithm,0) != 0 { clean = false }
+    if r.data != 0 && Native.release(r.data) != 0 { clean = false }
+    clean && verified
+}
+fn release_trial(r: TrialResources,status: u8) -> u8 needs { Native } {
+    let clean = true
+    if r.scratch != 0 && Native.release(r.scratch) != 0 { clean = false }
+    if r.jar3 != 0 && Native.close(r.jar3) == 0 { clean = false }
+    if r.jar2 != 0 && Native.close(r.jar2) == 0 { clean = false }
+    if r.jar1 != 0 && Native.close(r.jar1) == 0 { clean = false }
+    if r.jar0 != 0 && Native.close(r.jar0) == 0 { clean = false }
+    if clean { status } else { 227 }
+}

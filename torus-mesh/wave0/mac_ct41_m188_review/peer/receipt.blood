@@ -1,0 +1,25 @@
+namespace kmpstage
+
+// Disposable two-member control only. All objects stay in the caller's JNI frame.
+fn receipt_equal(e: u64,b: u64,left: u64,right: u64) -> bool needs { Java,std.Unsafe } {
+    if left == 0 || right == 0 { return false }
+    let arrays = lookup(e,b,"java/util/Arrays")
+    let equal = method(e,b,arrays,"equals","([B[B)Z",true)
+    if equal == 0 { return false }
+    write(b+1024,left)
+    write(b+1032,right)
+    let same = Java.boolean(table(e,119),e,arrays,equal,b+1024)
+    !failed(e) && same == 1
+}
+
+// CT-45 two-member fixture. Compare public membership from independently
+// reopened copies. Neither an index nor an account label identifies a key.
+fn receipt_leaf_key(e: u64,b: u64,members: u64,index: u64) -> u64 needs { Java,std.Unsafe } {
+    let entry = invoke(e,b,members,"java/util/List","get","(I)Ljava/lang/Object;",[index])
+    if entry == 0 { return 0 }
+    let number = invoke(e,b,entry,"kotlin/Pair","getFirst","()Ljava/lang/Object;",[0u64])
+    if welcome_int(e,b,number,"java/lang/Integer","intValue") != index.to_i32() { return 0 }
+    let leaf = invoke(e,b,entry,"kotlin/Pair","getSecond","()Ljava/lang/Object;",[0u64])
+    if leaf == 0 { return 0 }
+    invoke(e,b,leaf,"com/vitorpamplona/mls/tree/LeafNode","getSignatureKey","()[B",[0u64])
+}

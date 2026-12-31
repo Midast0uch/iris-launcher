@@ -1,0 +1,253 @@
+namespace kmpstage
+
+// The two synthetic groups have no PSKs. Supply a public Function1 returning null.
+fn no_psks(e: u64,b: u64) -> u64 needs { Native,Java,std.Unsafe,std.sys.Host } {
+    let obj = lookup(e,b,"java/lang/Object")
+    let fn1 = lookup(e,b,"kotlin/jvm/functions/Function1")
+    if obj == 0 || fn1 == 0 { return 0 }
+    let handles = "java/lang/invoke/MethodHandles"
+    let nil = invoke(e,b,0,handles,"constant","(Ljava/lang/Class;Ljava/lang/Object;)Ljava/lang/invoke/MethodHandle;",[obj,0u64])
+    let types = invoke(e,b,0,"java/util/Collections","singletonList","(Ljava/lang/Object;)Ljava/util/List;",[obj])
+    if nil == 0 || types == 0 { return 0 }
+    let handle = invoke(e,b,0,handles,"dropArguments","(Ljava/lang/invoke/MethodHandle;ILjava/util/List;)Ljava/lang/invoke/MethodHandle;",[nil,0u64,types])
+    if handle == 0 { return 0 }
+    invoke(e,b,0,"java/lang/invoke/MethodHandleProxies","asInterfaceInstance","(Ljava/lang/Class;Ljava/lang/invoke/MethodHandle;)Ljava/lang/Object;",[fn1,handle])
+}
+
+fn welcome_int(e: u64,b: u64,obj: u64,owner: str,name: str) -> i32 needs { Java,std.Unsafe } {
+    if obj == 0 { return -1 }
+    let id = method(e,b,lookup(e,b,owner),name,"()I",false)
+    if id == 0 { return -1 }
+    let value = Java.int_value(table(e,51),e,obj,id,0)
+    if failed(e) { return -1 }
+    value
+}
+
+fn add_extension(e: u64,b: u64,original: u64,changed: bool,mut pin: u64) -> u8 needs { Native,Java,std.Unsafe,std.sys.Host } {
+    let group = "com/vitorpamplona/mls/group/MlsGroup"
+    let ext = "com/vitorpamplona/mls/tree/Extension"
+    if changed {
+        let data = basic_data(e,b)
+        if data == 0 { return 54 }
+        let extra = invoke(e,b,0,ext,"<init>","(I[B)V",[3u64,data])
+        if extra == 0 { return 55 }
+        let items = invoke(e,b,0,"java/util/Collections","singletonList","(Ljava/lang/Object;)Ljava/util/List;",[extra])
+        if items == 0 { return 56 }
+        let proposal = invoke(e,b,original,group,"proposeGroupContextExtensions","(Ljava/util/List;)Lcom/vitorpamplona/mls/messages/Proposal\x24GroupContextExtensions;",[items])
+        pin = private_copy(e,b,gce_bytes(e,b,proposal))
+        if pin == 0 { return 57 }
+    }
+    0
+}
+
+fn welcome_trial(e: u64,b: u64,changed: bool,commit_case: bool,extra: bool,trial: str) -> u8 needs { Native,Java,std.Unsafe,std.sys.Host } {
+    if !reference_surface(e,b) { return 20 }
+    let group = "com/vitorpamplona/mls/group/MlsGroup"
+    let maker = constant(e,b,"com/vitorpamplona/mls/group/MlsGroup","Companion","Lcom/vitorpamplona/mls/group/MlsGroup\x24Companion;")
+    let rules = constant(e,b,"com/vitorpamplona/mls/group/MlsGroupPolicy","Companion","Lcom/vitorpamplona/mls/group/MlsGroupPolicy\x24Companion;")
+    let suites = constant(e,b,"com/vitorpamplona/mls/crypto/MlsCipherSuite","Companion","Lcom/vitorpamplona/mls/crypto/MlsCipherSuite\x24Companion;")
+    if maker == 0 || rules == 0 || suites == 0 { return 43 }
+    let policy = invoke(e,b,rules,"com/vitorpamplona/mls/group/MlsGroupPolicy\x24Companion","getPermissive","()Lcom/vitorpamplona/mls/group/MlsGroupPolicy;",[0u64])
+    if policy == 0 { return 44 }
+    let caps = invoke(e,b,0,"com/vitorpamplona/mls/tree/Capabilities","<init>","()V",[0u64])
+    let suite = invoke(e,b,suites,"com/vitorpamplona/mls/crypto/MlsCipherSuite\x24Companion","getDEFAULT","()Lcom/vitorpamplona/mls/crypto/MlsCipherSuite;",[0u64])
+    let empty = invoke(e,b,0,"java/util/Collections","emptyList","()Ljava/util/List;",[0u64])
+    let wire = constant(e,b,"com/vitorpamplona/mls/framing/WireFormat","PUBLIC_MESSAGE","Lcom/vitorpamplona/mls/framing/WireFormat;")
+    if caps == 0 || suite == 0 || empty == 0 || wire == 0 { return 45 }
+    let identity = Java.array(table(e,176),e,if changed { 3 } else { 1 })
+    if failed(e) || identity == 0 { return 46 }
+    let expected_first = pair_copy(e,b,identity)
+    if expected_first == 0 { return 28 }
+    let aad = Java.array(table(e,176),e,0)
+    if failed(e) || aad == 0 { return 47 }
+    let factory = "com/vitorpamplona/mls/group/MlsGroup\x24Companion"
+    let original = invoke(e,b,maker,factory,"create","([B[BLjava/util/List;Ljava/util/List;Lcom/vitorpamplona/mls/group/MlsGroupPolicy;Lcom/vitorpamplona/mls/tree/Capabilities;Lcom/vitorpamplona/mls/tree/Extension;[BLcom/vitorpamplona/mls/crypto/MlsCipherSuite;)Lcom/vitorpamplona/mls/group/MlsGroup;",[identity,0u64,empty,empty,policy,caps,0u64,0u64,suite])
+    if original == 0 { return 48 }
+    let recipient = Java.array(table(e,176),e,if changed { 4 } else { 2 })
+    if failed(e) || recipient == 0 { return 49 }
+    let expected_second = pair_copy(e,b,recipient)
+    if !pair_distinct(e,b,expected_first,expected_second) { return 28 }
+    let bundle = invoke(e,b,maker,factory,"createKeyPackage","([BLcom/vitorpamplona/mls/group/MlsGroupPolicy;Ljava/util/List;Lcom/vitorpamplona/mls/tree/Capabilities;Ljava/util/List;Lcom/vitorpamplona/mls/tree/Lifetime;)Lcom/vitorpamplona/mls/messages/KeyPackageBundle;",[recipient,policy,empty,caps,empty,0u64])
+    if bundle == 0 { return 50 }
+    let kp = invoke(e,b,bundle,"com/vitorpamplona/mls/messages/KeyPackageBundle","getKeyPackage","()Lcom/vitorpamplona/mls/messages/MlsKeyPackage;",[0u64])
+    if kp == 0 { return 51 }
+    let initial = invoke(e,b,original,group,"members","()Ljava/util/List;",[0u64])
+    if welcome_int(e,b,initial,"java/util/List","size") != 1 { return 26 }
+    let leaf = invoke(e,b,kp,"com/vitorpamplona/mls/messages/MlsKeyPackage","getLeafNode","()Lcom/vitorpamplona/mls/tree/LeafNode;",[0u64])
+    if leaf == 0 { return 26 }
+    let recipient_leaf = leaf_copy(e,b,leaf)
+    if recipient_leaf == 0 { return 33 }
+    let gid = invoke(e,b,original,group,"getGroupId","()[B",[0u64])
+    let first_key = pair_copy(e,b,receipt_leaf_key(e,b,initial,0))
+    let second_key = pair_copy(e,b,invoke(e,b,leaf,"com/vitorpamplona/mls/tree/LeafNode","getSignatureKey","()[B",[0u64]))
+    if !pair_distinct(e,b,first_key,second_key) { return 27 }
+    let pair = FixturePair { group_id: pair_copy(e,b,gid), first: expected_first, second: expected_second, first_key: first_key, second_key: second_key }
+    if pair.group_id == 0 { return 28 }
+    let encoded = invoke(e,b,kp,"com/vitorpamplona/mls/messages/MlsKeyPackage","toTlsBytes","()[B",[0u64])
+    if encoded == 0 { return 52 }
+    let expected_ref = pair_copy(e,b,ordinary_reference(e,b,kp))
+    let expected_package = pair_copy(e,b,encoded)
+    if expected_ref == 0 || expected_package == 0 { return 21 }
+    if invoke(e,b,original,group,"proposeAdd","([B)Lcom/vitorpamplona/mls/messages/Proposal\x24Add;",[encoded]) == 0 { return 53 }
+    let unused = 0u64
+    let setup = add_extension(e,b,original,changed,mut unused)
+    if setup != 0 { return setup }
+    let result = invoke(e,b,original,group,"stageCommit","([BLcom/vitorpamplona/mls/framing/WireFormat;ZI)Lcom/vitorpamplona/mls/messages/CommitResult;",[aad,wire,1u64,0u64])
+    if result == 0 { return 58 }
+    let initial_raw = pair_copy(e,b,invoke(e,b,result,"com/vitorpamplona/mls/messages/CommitResult","getCommitBytes","()[B",[0u64]))
+    let initial_leaf = path_copy(e,b,initial_raw)
+    let first_tree = freeze_after_tree(e,b,original)
+    if !leaf_tree(e,b,first_tree,initial_leaf,recipient_leaf) { return 34 }
+    let first_after = pending_after(e,b,group_state(e,b,original),0)
+    let prior_view = epoch_pin(e,b,first_after,pair.group_id,1,false,first_tree)
+    if !epoch_matches(e,b,first_after,0,-1,prior_view) { return 40 }
+    let welcome = invoke(e,b,result,"com/vitorpamplona/mls/messages/CommitResult","getWelcomeBytes","()[B",[0u64])
+    if welcome == 0 { return 59 }
+    let resolver = no_psks(e,b)
+    if resolver == 0 { return 60 }
+    let expected_welcome = pair_copy(e,b,welcome)
+    if !addressed_once(e,b,expected_welcome,expected_ref) { return 22 }
+    if !same_invitation(e,b,bundle,expected_ref,expected_package) || !receipt_equal(e,b,encoded,expected_package) { return 23 }
+    if !receipt_equal(e,b,welcome,expected_welcome) { return 24 }
+    let stage = invoke(e,b,maker,factory,"stageWelcome","([BLcom/vitorpamplona/mls/messages/KeyPackageBundle;Lcom/vitorpamplona/mls/group/MlsGroupPolicy;[BLkotlin/jvm/functions/Function1;)Lcom/vitorpamplona/mls/group/StagedWelcome;",[welcome,bundle,policy,0u64,resolver])
+    if stage == 0 { return 61 }
+    if !receipt_equal(e,b,welcome,expected_welcome) { return 25 }
+    let owner = "com/vitorpamplona/mls/group/StagedWelcome"
+    let members = invoke(e,b,stage,owner,"members","()Ljava/util/List;",[0u64])
+    if welcome_int(e,b,members,"java/util/List","size") != 2 { return 62 }
+    if welcome_int(e,b,stage,owner,"getWelcomerLeafIndex") != 0 || welcome_int(e,b,stage,owner,"getLeafIndex") != 1 { return 63 }
+    if !pair_matches(e,b,stage,owner,pair) { return 29 }
+    let extensions = invoke(e,b,stage,owner,"getExtensions","()Ljava/util/List;",[0u64])
+    let count = welcome_int(e,b,extensions,"java/util/List","size")
+    if count != 0 || changed { return 69 }
+    if !leaf_roster(e,b,stage,true,initial_leaf,recipient_leaf) { return 34 }
+    let join = method(e,b,lookup(e,b,owner),"join","()Lcom/vitorpamplona/mls/group/MlsGroup;",false)
+    if join == 0 { return 70 }
+    let joined = Java.object(table(e,36),e,stage,join,0)
+    if failed(e) || joined == 0 { return 71 }
+    let c = lookup(e,b,group)
+    let pending = method(e,b,c,"getHasPendingCommit","()Z",false)
+    let epoch = method(e,b,c,"getEpoch","()J",false)
+    if pending == 0 || epoch == 0 || !matches_state(e,joined,pending,epoch,0,1) { return 72 }
+    if !pair_matches(e,b,joined,group,pair) { return 30 }
+    if !leaf_roster(e,b,joined,false,initial_leaf,recipient_leaf) { return 34 }
+    if !epoch_matches(e,b,group_state(e,b,joined),1,-1,prior_view) { return 40 }
+    if commit_case {
+        return guarded_commit(e,b,maker,original,joined,aad,wire,extra,trial,pair,initial_leaf,recipient_leaf,prior_view)
+    }
+    0
+}
+
+// An inbound commit mutates its receiver. Use one private copy of the
+// checkpoint and discard it after inspection. No live promotion in this trial.
+fn inspect_commit(e: u64,b: u64,maker: u64,original: u64,joined: u64,aad: u64,wire: u64,extra: bool,trial: str,pair: FixturePair,initial_leaf: u64,recipient_leaf: u64,prior_view: EpochView,baseline: u64,encoded: u64,mut cleanup: GateCleanup) -> u8 needs { Native,Java,std.Unsafe,std.sys.Host } {
+    let group = "com/vitorpamplona/mls/group/MlsGroup"
+    let c = lookup(e,b,group)
+    let pending = method(e,b,c,"getHasPendingCommit","()Z",false)
+    let epoch = method(e,b,c,"getEpoch","()J",false)
+    let merge = method(e,b,c,"mergePendingCommit","()V",false)
+    if pending == 0 || epoch == 0 || merge == 0 { return 75 }
+    Java.action(table(e,63),e,original,merge,0)
+    if failed(e) || !matches_state(e,original,pending,epoch,0,1) { return 76 }
+    if !epoch_matches(e,b,group_state(e,b,original),0,-1,prior_view) { return 40 }
+    let proposal_pin = 0u64
+    let setup = add_extension(e,b,original,extra,mut proposal_pin)
+    if setup != 0 { return setup }
+    if !queue_matches(e,b,group_state(e,b,original),proposal_pin,extra) { return 106 }
+    let next = invoke(e,b,original,group,"stageCommit","([BLcom/vitorpamplona/mls/framing/WireFormat;ZI)Lcom/vitorpamplona/mls/messages/CommitResult;",[aad,wire,1u64,0u64])
+    if next == 0 { return 77 }
+    let raw = private_copy(e,b,invoke(e,b,next,"com/vitorpamplona/mls/messages/CommitResult","getCommitBytes","()[B",[0u64]))
+    let bytes = frame(e,b,next)
+    let frozen = private_copy(e,b,bytes)
+    if !fixed_result(e,b,next,raw,frozen) { return 107 }
+    let path_leaf = path_copy(e,b,raw)
+    let after_tree = freeze_after_tree(e,b,original)
+    if !leaf_tree(e,b,after_tree,path_leaf,recipient_leaf) { return 34 }
+    let second_after = pending_after(e,b,group_state(e,b,original),1)
+    let next_view = epoch_pin(e,b,second_after,pair.group_id,2,extra,after_tree)
+    if !epoch_matches(e,b,second_after,0,-1,next_view) || !sender_epochs(e,b,original,prior_view,next_view) { return 41 }
+    let pin = PendingView { raw: raw, framed: frozen, proposal: proposal_pin, prior: prior_view, next: next_view }
+    if !wire_matches(e,b,frozen,pair.group_id,0,extra,raw,proposal_pin) { return 108 }
+    if !reopen_pending(e,b,maker,original,pin) { return 109 }
+    if bytes == 0 { return 78 }
+    let saved = invoke(e,b,joined,group,"saveState","()Lcom/vitorpamplona/mls/group/MlsGroupState;",[0u64])
+    if saved == 0 { return 79 }
+    if !epoch_matches(e,b,saved,1,-1,prior_view) { return 40 }
+    if !exact_state(e,b,baseline,private_encoding(e,b,saved)) || !exact_state(e,b,baseline,encoded) { return 129 }
+    let codec = constant(e,b,"com/vitorpamplona/mls/group/MlsGroupState","Companion","Lcom/vitorpamplona/mls/group/MlsGroupState\x24Companion;")
+    if codec == 0 { return 81 }
+    let decoded = invoke(e,b,codec,"com/vitorpamplona/mls/group/MlsGroupState\x24Companion","decodeTls","([B)Lcom/vitorpamplona/mls/group/MlsGroupState;",[encoded])
+    if decoded == 0 { return 82 }
+    if !epoch_matches(e,b,decoded,1,-1,prior_view) { return 40 }
+    if !exact_state(e,b,baseline,private_encoding(e,b,decoded)) { return 130 }
+    let pins = PeerPins { prior: initial_leaf, path: path_leaf, recipient: recipient_leaf, identity: pair.first, signing: pair.first_key, proposal: proposal_pin, extra: extra }
+    let gate = TrialGate { state: 0, done: 0, closed: 0, dead: 0, denial: 0, handler: 0, proxy: 0, history: 0, entries: 0 }
+    let window = Window { inspected: 0, ready: 0, wire: 0 }
+    if !assemble_route(e,b,pins,2,mut gate,mut window) { return 132 }
+    cleanup = GateCleanup { state: gate.state, dead: gate.dead }
+    if entry_count(e,b,gate) != 0 { return 133 }
+    let candidate = invoke(e,b,maker,"com/vitorpamplona/mls/group/MlsGroup\x24Companion","restore","(Lcom/vitorpamplona/mls/group/MlsGroupState;Lcom/vitorpamplona/mls/group/MlsGroupPolicy;)Lcom/vitorpamplona/mls/group/MlsGroup;",[decoded,gate.proxy])
+    if candidate == 0 { return 83 }
+    let anchor = bind_receiver(e,b,candidate)
+    if anchor == 0 { return 140 }
+    if !quiet_peer(e,b,gate,window) { return 134 }
+    let required = public_method(e,b,c,"processMessage","([B)Lcom/vitorpamplona/mls/group/ProcessedMessage;")
+    if required == 0 { return 120 }
+    if !matches_state(e,candidate,pending,epoch,0,1) || !applied_member(e,b,candidate) { return 35 }
+    if !pair_matches(e,b,candidate,group,pair) { return 31 }
+    if !leaf_roster(e,b,candidate,false,initial_leaf,recipient_leaf) { return 34 }
+    if !epoch_matches(e,b,group_state(e,b,candidate),1,-1,prior_view) { return 40 }
+    if !exact_state(e,b,frozen,bytes) || !fixed_result(e,b,next,raw,frozen) { return 38 }
+    if !recipient_intact(e,b,joined,baseline) || !exact_state(e,b,baseline,encoded) ||
+        !exact_state(e,b,baseline,private_encoding(e,b,decoded)) ||
+        !recipient_intact(e,b,candidate,baseline) { return 131 }
+    if trial != "observe" && trial != "early" { return 94 }
+    if !wire_matches(e,b,frozen,pair.group_id,0,extra,raw,proposal_pin) { return 135 }
+    let early = trial == "early"
+    let observation = EntryObservation { attempts: 0, refused: false }
+    let msg = inspect_once(e,b,candidate,anchor,required,joined,original,bytes,frozen,gate,window,early,mut observation)
+    if early {
+        if observation.attempts != 1 || !observation.refused || msg != 0 || !exact_state(e,b,frozen,bytes) ||
+            !recipient_intact(e,b,candidate,baseline) || entry_count(e,b,gate) != 3 { return 136 }
+        return 230+peer_slot(extra,true)
+    }
+    if observation.attempts != 1 || msg == 0 || !resolved_matches(e,b,msg,extra,proposal_pin) { return 121 }
+    let applied = "com/vitorpamplona/mls/group/ProcessedMessage\x24AppliedCommit"
+    let kind = lookup(e,b,applied)
+    if msg == 0 || kind == 0 || Java.instance(table(e,32),e,msg,kind) != 1 || failed(e) { return 84 }
+    let sender = invoke(e,b,msg,applied,"getSender","()Lcom/vitorpamplona/mls/framing/Sender;",[0u64])
+    if welcome_int(e,b,sender,"com/vitorpamplona/mls/framing/Sender","getLeafIndex") != 0 { return 85 }
+    let proposals = invoke(e,b,msg,applied,"getProposals","()Ljava/util/List;",[0u64])
+    let members = invoke(e,b,candidate,group,"members","()Ljava/util/List;",[0u64])
+    if welcome_int(e,b,members,"java/util/List","size") != 2 { return 86 }
+    let extensions = invoke(e,b,candidate,group,"getExtensions","()Ljava/util/List;",[0u64])
+    let expected = if extra { 1i32 } else { 0i32 }
+    if welcome_int(e,b,proposals,"java/util/List","size") != expected || welcome_int(e,b,extensions,"java/util/List","size") != expected { return 87 }
+    if !applied_member(e,b,candidate) || !applied_sender(e,b,msg,sender) { return 36 }
+    if extra && !applied_extra(e,b,proposals,extensions) { return 37 }
+    if extensions == 0 || !receipt_equal(e,b,frozen,bytes) || !wire_matches(e,b,frozen,pair.group_id,extensions,extra,raw,proposal_pin) { return 39 }
+    if extra {
+        let found = invoke(e,b,extensions,"java/util/List","get","(I)Ljava/lang/Object;",[0u64])
+        let ext = "com/vitorpamplona/mls/tree/Extension"
+        if welcome_int(e,b,found,ext,"getExtensionType") != 3 { return 88 }
+        let data = invoke(e,b,found,ext,"getExtensionData","()[B",[0u64])
+        if data == 0 { return 89 }
+        if !basic_matches(e,b,data) { return 91 }
+    }
+    if !matches_state(e,candidate,pending,epoch,0,2) || !matches_state(e,joined,pending,epoch,0,1) { return 92 }
+    if !pair_matches(e,b,candidate,group,pair) || !pair_matches(e,b,joined,group,pair) { return 32 }
+    let prior = invoke(e,b,joined,group,"getExtensions","()Ljava/util/List;",[0u64])
+    if welcome_int(e,b,prior,"java/util/List","size") != 0 { return 93 }
+    let applied_state = invoke(e,b,candidate,group,"saveState","()Lcom/vitorpamplona/mls/group/MlsGroupState;",[0u64])
+    if !receipt_equal(e,b,after_tree,state_tree(e,b,applied_state)) ||
+        !leaf_roster(e,b,candidate,false,path_leaf,recipient_leaf) ||
+        !leaf_roster(e,b,joined,false,initial_leaf,recipient_leaf) { return 34 }
+    if !epoch_matches(e,b,applied_state,1,-1,next_view) ||
+        !epoch_matches(e,b,group_state(e,b,joined),1,-1,prior_view) ||
+        !sender_epochs(e,b,original,prior_view,next_view) { return 42 }
+    if !pending_matches(e,b,group_state(e,b,original),pin) || !fixed_result(e,b,next,raw,frozen) { return 110 }
+    if observation.attempts != 1 || !resolved_matches(e,b,msg,extra,proposal_pin) { return 122 }
+    if entry_count(e,b,gate) != 10 || !late_refusal(e,b,gate) { return 138 }
+    // Exact disallowed extension on a private candidate. No promotion in either case.
+    230+peer_slot(extra,false)
+}
